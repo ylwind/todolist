@@ -191,7 +191,7 @@ export function TodoItem({
 
         <div className="todo-meta">
           {listLabel && (
-            <span className="meta-tag due-normal">
+            <span className="meta-tag list-tag">
               <FolderKanban size={11} />
               {listLabel}
             </span>

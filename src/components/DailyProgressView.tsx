@@ -2,9 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+  Archive,
   Bold,
-  BookOpen,
+  Calendar,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Code,
   Columns2,
   Copy,
@@ -20,6 +23,7 @@ import {
   Sparkles,
   Table,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
 import type {
@@ -52,10 +56,17 @@ function formatDateHeading(dateStr: string): string {
     const [y, m, d] = dateStr.split('-').map(Number);
     const dt = new Date(y, (m || 1) - 1, d || 1);
     const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(dt);
-    return `${dateStr} · ${weekday}`;
+    return `${y} 年 ${m} 月 ${d} 日 · ${weekday}`;
   } catch {
     return dateStr;
   }
+}
+
+function shiftDateString(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatDateISO(dt);
 }
 
 function extractExcerpt(content: string): string {
@@ -66,7 +77,7 @@ function extractExcerpt(content: string): string {
     .split('\n')
     .map((line) => line.trim())
     .find(Boolean);
-  return cleaned ? cleaned.slice(0, 56) : '空白日报';
+  return cleaned ? cleaned.slice(0, 72) : '空白日报';
 }
 
 function buildDraftFromTodos(dateStr: string, todos: Todo[]): string {
@@ -134,6 +145,7 @@ export function DailyProgressView({
   const [todayStr] = useState(() => formatDateISO(new Date()));
   const [selectedDate, setSelectedDate] = useState<string>(initialDate || todayStr);
   const [editorMode, setEditorMode] = useState<EditorMode>('split');
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -149,13 +161,11 @@ export function DailyProgressView({
 
   const savedLog = logsByDate.get(selectedDate) ?? null;
 
-  // Draft state tracks edits for the currently selected date
   const [draftDate, setDraftDate] = useState(selectedDate);
   const [title, setTitle] = useState(savedLog?.title ?? '');
   const [content, setContent] = useState(savedLog?.content ?? '');
   const [mood, setMood] = useState<DailyMood>(savedLog?.mood ?? 'focused');
 
-  // Sync local draft when switching to another date
   function selectDate(nextDate: string) {
     setSelectedDate(nextDate);
     setDraftDate(nextDate);
@@ -165,14 +175,24 @@ export function DailyProgressView({
     setMood(target?.mood ?? 'focused');
   }
 
-  // If savedLog arrives asynchronously on initial mount for the same date when user hasn't typed yet
   const isDirty =
     draftDate === selectedDate &&
     (title !== (savedLog?.title ?? '') ||
       content !== (savedLog?.content ?? '') ||
       mood !== (savedLog?.mood ?? 'focused'));
 
-  const filteredLogs = useMemo(() => {
+  // Recent date strip on top: today + recent saved dates (up to 7 pills, newest first)
+  const topDatePills = useMemo(() => {
+    const dateSet = new Set<string>([todayStr, selectedDate]);
+    for (const item of logs.slice(0, 7)) {
+      dateSet.add(item.log_date.slice(0, 10));
+    }
+    return Array.from(dateSet)
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, 7);
+  }, [logs, todayStr, selectedDate]);
+
+  const filteredArchive = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return logs;
     return logs.filter(
@@ -259,31 +279,26 @@ export function DailyProgressView({
   const charCount = content.replace(/\s+/g, '').length;
 
   return (
-    <div className="journal-layout">
-      {/* Left History Rail */}
-      <aside className="panel-card journal-rail" aria-label="历史日报列表">
-        <div className="journal-rail-header">
-          <div>
-            <h2 className="card-title">每日进展</h2>
-            <p className="card-desc">累计记录 {logs.length} 篇日报</p>
-          </div>
+    <div className="journal-page">
+      {/* Top Horizontal Date Navigation Bar */}
+      <section className="journal-top-bar" aria-label="日报日期选择">
+        <div className="journal-date-nav">
           <button
-            id="btn-journal-today"
+            id="btn-journal-prev-day"
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => selectDate(todayStr)}
+            className="btn btn-secondary btn-icon"
+            onClick={() => selectDate(shiftDateString(selectedDate, -1))}
+            aria-label="前一天"
+            title="前一天"
           >
-            写今天
+            <ChevronLeft size={16} />
           </button>
-        </div>
 
-        <div className="journal-rail-controls">
-          <label className="field">
-            <span className="field-label">按日期跳转</span>
+          <label className="journal-date-input-pill" aria-label="选择日报日期">
+            <Calendar size={14} />
             <input
               id="journal-date-picker"
               type="date"
-              className="input input-sm"
               value={selectedDate}
               onChange={(e) => {
                 if (e.target.value) selectDate(e.target.value);
@@ -291,66 +306,74 @@ export function DailyProgressView({
             />
           </label>
 
-          <div className="search-box journal-search">
-            <Search size={14} />
-            <input
-              id="journal-search-input"
-              type="text"
-              className="search-input"
-              placeholder="搜索历史日报..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-        </div>
+          <button
+            id="btn-journal-next-day"
+            type="button"
+            className="btn btn-secondary btn-icon"
+            onClick={() => selectDate(shiftDateString(selectedDate, 1))}
+            aria-label="后一天"
+            title="后一天"
+          >
+            <ChevronRight size={16} />
+          </button>
 
-        <div className="journal-history-list">
-          {filteredLogs.length === 0 ? (
-            <p className="comments-empty">暂无匹配的日报记录，点击右侧开始写下今天的第一篇吧。</p>
-          ) : (
-            filteredLogs.map((item) => {
-              const isSelected = item.log_date.slice(0, 10) === selectedDate;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`journal-history-item ${isSelected ? 'is-active' : ''}`}
-                  onClick={() => selectDate(item.log_date.slice(0, 10))}
-                >
-                  <div className="journal-history-top">
-                    <span className="journal-history-date">
-                      <span className={`mood-dot mood-${item.mood}`} aria-hidden="true" />
-                      {item.log_date.slice(0, 10)}
-                    </span>
-                  </div>
-                  <strong className="journal-history-title">
-                    {item.title || `${item.log_date} 日报`}
-                  </strong>
-                  <span className="journal-history-excerpt">
-                    {extractExcerpt(item.content)}
-                  </span>
-                </button>
-              );
-            })
+          {selectedDate !== todayStr && (
+            <button
+              id="btn-journal-today"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => selectDate(todayStr)}
+            >
+              回到今天
+            </button>
           )}
         </div>
-      </aside>
 
-      {/* Right Markdown Editor + Live Preview Studio */}
+        {/* Horizontal Recent Saved Date Pills */}
+        <div className="journal-date-pills" role="tablist" aria-label="最近日期">
+          {topDatePills.map((dStr) => {
+            const log = logsByDate.get(dStr);
+            const active = dStr === selectedDate;
+            const label = dStr === todayStr ? `今天 ${dStr.slice(5)}` : dStr.slice(5);
+            return (
+              <button
+                key={dStr}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`journal-date-pill ${active ? 'is-active' : ''}`}
+                onClick={() => selectDate(dStr)}
+              >
+                {log && <span className={`mood-dot mood-${log.mood}`} aria-hidden="true" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          id="btn-open-journal-archive"
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => setArchiveOpen(true)}
+        >
+          <Archive size={14} />
+          <span>全部归档 ({logs.length})</span>
+        </button>
+      </section>
+
+      {/* Full-Width Clean Editorial Markdown Studio */}
       <section className="panel-card journal-studio" aria-label="Markdown 日报编辑器">
         <header className="journal-studio-header">
-          <div className="journal-studio-date">
-            <BookOpen size={17} />
-            <div>
-              <h1 className="journal-date-heading">{formatDateHeading(selectedDate)}</h1>
-              <span className="journal-save-state">
-                {savedLog
-                  ? isDirty
-                    ? '有未保存的修改（Ctrl/⌘ + S 保存）'
-                    : `已保存 · ${charCount} 字`
-                  : '新日报草稿 · 尚未保存'}
-              </span>
-            </div>
+          <div className="journal-studio-heading">
+            <h1 className="journal-date-heading">{formatDateHeading(selectedDate)}</h1>
+            <span className="journal-save-state">
+              {savedLog
+                ? isDirty
+                  ? '有未保存修改 · Ctrl/⌘ + S 保存'
+                  : `已保存 · ${charCount} 字`
+                : '空白草稿 · 尚未保存'}
+            </span>
           </div>
 
           <div className="journal-studio-actions">
@@ -437,8 +460,8 @@ export function DailyProgressView({
           </div>
         </header>
 
-        {/* Title & Mood Bar */}
-        <div className="journal-meta-bar">
+        {/* Clean Title + Mood Inline Strip */}
+        <div className="journal-meta-bar inline">
           <input
             id="journal-title-input"
             type="text"
@@ -449,20 +472,18 @@ export function DailyProgressView({
             maxLength={120}
           />
 
-          <div className="journal-meta-controls">
-            <div className="mood-group" role="group" aria-label="今日状态">
-              {MOODS.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  className={`mood-btn ${mood === m.value ? 'is-active' : ''}`}
-                  onClick={() => setMood(m.value)}
-                >
-                  <span className={`mood-dot ${m.dotClass}`} aria-hidden="true" />
-                  <span>{m.label}</span>
-                </button>
-              ))}
-            </div>
+          <div className="mood-group" role="group" aria-label="今日状态">
+            {MOODS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className={`mood-btn ${mood === m.value ? 'is-active' : ''}`}
+                onClick={() => setMood(m.value)}
+              >
+                <span className={`mood-dot ${m.dotClass}`} aria-hidden="true" />
+                <span>{m.label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
@@ -549,11 +570,11 @@ export function DailyProgressView({
             >
               <Minus size={14} />
             </button>
-            <span className="md-tool-hint">支持 GFM Markdown（表格 / 任务列表 / 代码块）</span>
+            <span className="md-tool-hint">Markdown · 支持表格 / 任务框 / 代码块</span>
           </div>
         )}
 
-        {/* Editor & Live Preview Split Body */}
+        {/* Wide Split Editor & Live Preview */}
         <div className={`journal-editor-grid mode-${editorMode}`}>
           {editorMode !== 'preview' && (
             <div className="journal-pane journal-write-pane">
@@ -567,7 +588,7 @@ export function DailyProgressView({
                   '## ✅ 今日已完成',
                   '- [x] 完成核心功能开发',
                   '',
-                  '## 🔄 遇到的问题与思考',
+                  '## 💡 复盘与思考',
                   '> 支持 **加粗**、`代码`、表格与任务复选框，或点击上方「从待办生成」一键导入。',
                 ].join('\n')}
                 value={content}
@@ -607,6 +628,86 @@ export function DailyProgressView({
           )}
         </div>
       </section>
+
+      {/* Historical Daily Reports Archive Modal */}
+      {archiveOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="archive-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setArchiveOpen(false);
+          }}
+        >
+          <div className="modal-card modal-archive">
+            <div className="modal-header">
+              <div>
+                <h2 id="archive-modal-title" className="modal-title">
+                  历史日报归档
+                </h2>
+                <p className="modal-desc">共记录 {logs.length} 篇每日进展，支持按日期或内容检索</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setArchiveOpen(false)}
+                aria-label="关闭归档"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="search-box archive-search">
+              <Search size={14} />
+              <input
+                id="journal-search-input"
+                type="text"
+                className="search-input"
+                placeholder="搜索日期、标题或正文关键词..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                autoFocus
+              />
+            </div>
+
+            <div className="archive-list">
+              {filteredArchive.length === 0 ? (
+                <p className="comments-empty">暂无匹配的日报记录。</p>
+              ) : (
+                filteredArchive.map((item) => {
+                  const dateKey = item.log_date.slice(0, 10);
+                  const active = dateKey === selectedDate;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`journal-history-item ${active ? 'is-active' : ''}`}
+                      onClick={() => {
+                        selectDate(dateKey);
+                        setArchiveOpen(false);
+                      }}
+                    >
+                      <div className="journal-history-top">
+                        <span className="journal-history-date">
+                          <span className={`mood-dot mood-${item.mood}`} aria-hidden="true" />
+                          {dateKey}
+                        </span>
+                      </div>
+                      <strong className="journal-history-title">
+                        {item.title || `${dateKey} 日报`}
+                      </strong>
+                      <span className="journal-history-excerpt">
+                        {extractExcerpt(item.content)}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

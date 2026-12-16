@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
   Calendar as CalendarIcon,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Flame,
+  X,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
 import type {
@@ -127,6 +130,7 @@ export function CalendarAnalyticsView({
   const [viewYear, setViewYear] = useState(anchorDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(anchorDate.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
 
   const listNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -142,7 +146,6 @@ export function CalendarAnalyticsView({
     return map;
   }, [dailyLogs]);
 
-  // Group todos by due_date for the compact mini-calendar & center day view
   const todosByDate = useMemo(() => {
     const map = new Map<string, Todo[]>();
     for (const todo of todos) {
@@ -270,7 +273,7 @@ export function CalendarAnalyticsView({
     };
   }, [activityLogs, dailyLogs, todos, anchorDate]);
 
-  // Core analytics metrics
+  // Core analytics metrics (rendered inside the Stats Modal on click)
   const metrics = useMemo(() => {
     const total = todos.length;
     const done = todos.filter((t) => t.completed || t.status === 'done').length;
@@ -280,6 +283,7 @@ export function CalendarAnalyticsView({
       total === 0
         ? 0
         : Math.round(todos.reduce((acc, item) => acc + item.progress, 0) / total);
+    const completionRate = total === 0 ? 0 : Math.round((done / total) * 100);
 
     const priorityBreakdown: {
       key: Priority;
@@ -324,6 +328,7 @@ export function CalendarAnalyticsView({
       inProgress,
       todoCount,
       avgProgress,
+      completionRate,
       priorityBreakdown,
       recent14,
       max14,
@@ -360,393 +365,480 @@ export function CalendarAnalyticsView({
   const monthTitle = `${viewYear} 年 ${viewMonth + 1} 月`;
 
   return (
-    <div className="cal-analytics-stack">
-      {/* Top Integrated Workspace: Compact Mini Calendar (Left) + Spacious Selected Day Todos (Center/Main) */}
-      <section className="cal-studio-layout" aria-label="日历与当日待办">
-        {/* Left Compact Mini Calendar */}
-        <aside className="panel-card mini-cal-card">
-          <div className="mini-cal-header">
-            <h2 className="mini-cal-title">{monthTitle}</h2>
-            <div className="calendar-nav-btns">
-              <button
-                id="btn-cal-prev"
-                type="button"
-                className="btn btn-ghost btn-icon-xs"
-                onClick={() => shiftMonth(-1)}
-                aria-label="上个月"
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <button
-                id="btn-cal-today"
-                type="button"
-                className="btn btn-secondary btn-xs"
-                onClick={() => selectDateAndSyncMonth(todayStr)}
-              >
-                今天
-              </button>
-              <button
-                id="btn-cal-next"
-                type="button"
-                className="btn btn-ghost btn-icon-xs"
-                onClick={() => shiftMonth(1)}
-                aria-label="下个月"
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          </div>
-
-          <div className="mini-cal-weekdays" aria-hidden="true">
-            {WEEKDAYS.map((day) => (
-              <span key={day}>{day}</span>
-            ))}
-          </div>
-
-          <div className="mini-cal-grid" role="grid">
-            {miniCells.map((cell) => {
-              const count = (todosByDate.get(cell.dateStr) ?? []).length;
-              const loadLevel = getLoadLevel(count);
-              const isSelected = cell.dateStr === selectedDate;
-              const hasJournal = dailyLogMap.has(cell.dateStr);
-
-              return (
+    <div className="stats-studio">
+      <section className="cal-studio-layout" aria-label="统计与日历工作台">
+        {/* Left Column: Compact Mini-Calendar + Clickable Stats Modal Trigger */}
+        <aside className="stats-left-rail">
+          <div className="panel-card mini-cal-card">
+            <div className="mini-cal-header">
+              <h2 className="mini-cal-title">{monthTitle}</h2>
+              <div className="calendar-nav-btns">
                 <button
-                  key={cell.dateStr}
+                  id="btn-cal-prev"
                   type="button"
-                  className={[
-                    'mini-cal-cell',
-                    `load-${loadLevel}`,
-                    !cell.inCurrentMonth ? 'is-outside' : '',
-                    cell.isToday ? 'is-today' : '',
-                    isSelected ? 'is-selected' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  title={`${cell.dateStr} · ${count} 项待办${hasJournal ? ' · 已写日报' : ''}`}
-                  onClick={() => setSelectedDate(cell.dateStr)}
+                  className="btn btn-ghost btn-icon-xs"
+                  onClick={() => shiftMonth(-1)}
+                  aria-label="上个月"
                 >
-                  <span className="mini-cal-num">{cell.dayNumber}</span>
-                  {hasJournal && <span className="mini-cal-journal-dot" aria-hidden="true" />}
+                  <ChevronLeft size={15} />
                 </button>
-              );
-            })}
-          </div>
+                <button
+                  id="btn-cal-today"
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => selectDateAndSyncMonth(todayStr)}
+                >
+                  今天
+                </button>
+                <button
+                  id="btn-cal-next"
+                  type="button"
+                  className="btn btn-ghost btn-icon-xs"
+                  onClick={() => shiftMonth(1)}
+                  aria-label="下个月"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
 
-          <div className="mini-cal-footer">
-            <span className="mini-cal-hint">颜色深浅代表当天待办数量</span>
-            <div className="heatmap-legend" aria-hidden="true">
-              <span>少</span>
-              <span className="hm-cell level-0" />
-              <span className="hm-cell level-1" />
-              <span className="hm-cell level-2" />
-              <span className="hm-cell level-3" />
-              <span className="hm-cell level-4" />
-              <span>多</span>
+            <div className="mini-cal-weekdays" aria-hidden="true">
+              {WEEKDAYS.map((day) => (
+                <span key={day}>{day}</span>
+              ))}
+            </div>
+
+            <div className="mini-cal-grid" role="grid">
+              {miniCells.map((cell) => {
+                const count = (todosByDate.get(cell.dateStr) ?? []).length;
+                const loadLevel = getLoadLevel(count);
+                const isSelected = cell.dateStr === selectedDate;
+                const hasJournal = dailyLogMap.has(cell.dateStr);
+
+                return (
+                  <button
+                    key={cell.dateStr}
+                    type="button"
+                    className={[
+                      'mini-cal-cell',
+                      `load-${loadLevel}`,
+                      !cell.inCurrentMonth ? 'is-outside' : '',
+                      cell.isToday ? 'is-today' : '',
+                      isSelected ? 'is-selected' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title={`${cell.dateStr} · ${count} 项待办${hasJournal ? ' · 已写日报' : ''}`}
+                    onClick={() => setSelectedDate(cell.dateStr)}
+                  >
+                    <span className="mini-cal-num">{cell.dayNumber}</span>
+                    {hasJournal && <span className="mini-cal-journal-dot" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mini-cal-footer">
+              <span className="mini-cal-hint">颜色深浅代表待办数量</span>
+              <div className="heatmap-legend" aria-hidden="true">
+                <span>少</span>
+                <span className="hm-cell level-0" />
+                <span className="hm-cell level-1" />
+                <span className="hm-cell level-2" />
+                <span className="hm-cell level-3" />
+                <span className="hm-cell level-4" />
+                <span>多</span>
+              </div>
             </div>
           </div>
+
+          {/* Clickable Summary Card -> Opens Detailed Stats Modal */}
+          <button
+            id="btn-open-stats-modal"
+            type="button"
+            className="panel-card stats-summary-trigger"
+            onClick={() => setStatsModalOpen(true)}
+          >
+            <div className="stats-summary-top">
+              <span className="stats-summary-label">
+                <BarChart3 size={15} />
+                <strong>效率统计总览</strong>
+              </span>
+              <span className="stats-summary-link">查看详情 →</span>
+            </div>
+
+            <div className="stats-summary-grid">
+              <div className="stats-mini-metric">
+                <span>已完成</span>
+                <strong>
+                  {metrics.done}/{metrics.total}
+                </strong>
+              </div>
+              <div className="stats-mini-metric">
+                <span>连续打卡</span>
+                <strong>{currentStreak} 天</strong>
+              </div>
+              <div className="stats-mini-metric">
+                <span>平均进度</span>
+                <strong>{metrics.avgProgress}%</strong>
+              </div>
+              <div className="stats-mini-metric">
+                <span>每日进展</span>
+                <strong>{dailyLogs.length} 篇</strong>
+              </div>
+            </div>
+          </button>
         </aside>
 
-        {/* Center / Main Spacious Selected Date Todos & Inline Composer */}
-        <div className="day-main-panel">
-          <div className="day-main-header">
-            <div className="day-main-title-group">
-              <div className="day-main-date-row">
-                <CalendarIcon size={18} />
-                <h1 className="view-title compact">
-                  {selectedDate === todayStr
-                    ? `今天 · ${formatDateLabel(selectedDate)}`
-                    : formatDateLabel(selectedDate)}
-                </h1>
+        {/* Right Column: Adaptive-Width Heatmap ON TOP + Selected Date & Todos BELOW */}
+        <div className="stats-right-main">
+          {/* Top: Full Adaptive-Width Git Contribution Heatmap */}
+          <section className="panel-card heatmap-card adaptive" aria-label="贡献热力图">
+            <div className="heatmap-header compact">
+              <div className="heatmap-title-inline">
+                <h2 className="card-title">活跃热力图</h2>
+                <button
+                  type="button"
+                  className="streak-chip"
+                  onClick={() => setStatsModalOpen(true)}
+                  title="点击查看完整统计详情"
+                >
+                  <Flame size={13} />
+                  <span>连续 {currentStreak} 天 · 完成率 {metrics.completionRate}%</span>
+                </button>
               </div>
-              <p className="view-subtitle">
-                当日共 {selectedDayTodos.length} 项待办
-                {selectedDayJournal ? ` · 已写日报《${selectedDayJournal.title || '每日进展'}》` : ''}
-              </p>
+
+              <div className="heatmap-header-right">
+                <div className="heatmap-legend" aria-hidden="true">
+                  <span>少</span>
+                  <span className="hm-cell level-0" />
+                  <span className="hm-cell level-1" />
+                  <span className="hm-cell level-2" />
+                  <span className="hm-cell level-3" />
+                  <span className="hm-cell level-4" />
+                  <span>多</span>
+                </div>
+              </div>
             </div>
 
-            <button
-              id="btn-cal-open-journal"
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onOpenDailyLog(selectedDate)}
-            >
-              <BookOpen size={14} />
-              <span>{selectedDayJournal ? '查看当日日报' : '写当日日报'}</span>
-            </button>
-          </div>
-
-          {/* Spacious Full-Width Composer for Selected Date */}
-          <TodoComposer
-            key={selectedDate}
-            listId={lists[0]?.id ?? null}
-            lists={lists}
-            defaultDueDate={selectedDate}
-            placeholder={`为 ${selectedDate} 添加待办事项，按 Enter 快速创建...`}
-            submitting={submitting}
-            onCreate={onCreateTodo}
-          />
-
-          <div className="todo-list-panel">
-            {selectedDayTodos.length === 0 ? (
-              <div className="empty-state compact">
-                <div className="empty-icon" aria-hidden="true">
-                  <CheckCheck size={20} />
+            <div className="heatmap-adaptive-wrap">
+              <div className="heatmap-adaptive-months" aria-hidden="true">
+                <span className="heatmap-weekday-spacer" />
+                <div className="heatmap-adaptive-month-track">
+                  {heatmapColumns.map((_col, colIdx) => {
+                    const found = monthLabels.find((m) => m.colIndex === colIdx);
+                    return (
+                      <span key={colIdx} className="heatmap-adaptive-month-cell">
+                        {found ? found.label : ''}
+                      </span>
+                    );
+                  })}
                 </div>
-                <h3 className="empty-title">{selectedDate} 暂无排期任务</h3>
-                <p className="empty-desc">可在上方直接添加该日期的待办，或点击左侧小日历切换其它日期。</p>
               </div>
-            ) : (
-              <ul className="todo-list">
-                {selectedDayTodos.map((todo) => {
-                  const subs = subtasksByTodo[todo.id] ?? [];
-                  const comms = commentsByTodo[todo.id] ?? [];
-                  return (
-                    <TodoItem
-                      key={todo.id}
-                      todo={todo}
-                      isOwner
-                      listLabel={todo.list_id ? listNameById.get(todo.list_id) : undefined}
-                      subtaskCount={subs.length}
-                      completedSubtaskCount={subs.filter((s) => s.completed).length}
-                      commentCount={comms.length}
-                      onToggle={onToggleTodo}
-                      onUpdate={onUpdateTodo}
-                      onDelete={onDeleteTodo}
-                      onOpenDetail={onSelectTodo}
-                    />
-                  );
-                })}
-              </ul>
-            )}
+
+              <div className="heatmap-adaptive-body">
+                <div className="heatmap-adaptive-weekdays" aria-hidden="true">
+                  <span>一</span>
+                  <span />
+                  <span>三</span>
+                  <span />
+                  <span>五</span>
+                  <span />
+                  <span>日</span>
+                </div>
+
+                <div className="heatmap-adaptive-grid">
+                  {heatmapColumns.map((col, colIdx) => (
+                    <div key={colIdx} className="heatmap-adaptive-col">
+                      {col.map((cell) => (
+                        <button
+                          key={cell.dateStr}
+                          type="button"
+                          className={`hm-cell fluid level-${cell.level} ${
+                            selectedDate === cell.dateStr ? 'is-selected' : ''
+                          }`}
+                          title={`${cell.dateStr}：活跃度 ${cell.count}`}
+                          aria-label={`${cell.dateStr} 活跃度 ${cell.count}`}
+                          onClick={() => selectDateAndSyncMonth(cell.dateStr)}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Below Heatmap: Selected Date Header + Composer + Todos */}
+          <div className="day-main-panel">
+            <div className="day-main-header">
+              <div className="day-main-title-group">
+                <div className="day-main-date-row">
+                  <CalendarIcon size={18} />
+                  <h1 className="view-title compact">
+                    {selectedDate === todayStr
+                      ? `今天 · ${formatDateLabel(selectedDate)}`
+                      : formatDateLabel(selectedDate)}
+                  </h1>
+                </div>
+                <p className="view-subtitle">
+                  当日共 {selectedDayTodos.length} 项待办
+                  {selectedDayJournal
+                    ? ` · 已写日报《${selectedDayJournal.title || '每日进展'}》`
+                    : ''}
+                </p>
+              </div>
+
+              <button
+                id="btn-cal-open-journal"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onOpenDailyLog(selectedDate)}
+              >
+                <BookOpen size={14} />
+                <span>{selectedDayJournal ? '查看当日日报' : '写当日日报'}</span>
+              </button>
+            </div>
+
+            <TodoComposer
+              key={selectedDate}
+              listId={lists[0]?.id ?? null}
+              lists={lists}
+              defaultDueDate={selectedDate}
+              placeholder={`为 ${selectedDate} 添加待办事项，按 Enter 快速创建...`}
+              submitting={submitting}
+              onCreate={onCreateTodo}
+            />
+
+            <div className="todo-list-panel">
+              {selectedDayTodos.length === 0 ? (
+                <div className="empty-state compact">
+                  <div className="empty-icon" aria-hidden="true">
+                    <CheckCheck size={20} />
+                  </div>
+                  <h3 className="empty-title">{selectedDate} 暂无排期任务</h3>
+                  <p className="empty-desc">
+                    可在上方直接添加该日期的待办，或点击左侧小日历 / 上方热力图切换日期。
+                  </p>
+                </div>
+              ) : (
+                <ul className="todo-list">
+                  {selectedDayTodos.map((todo) => {
+                    const subs = subtasksByTodo[todo.id] ?? [];
+                    const comms = commentsByTodo[todo.id] ?? [];
+                    return (
+                      <TodoItem
+                        key={todo.id}
+                        todo={todo}
+                        isOwner
+                        listLabel={
+                          todo.list_id ? (listNameById.get(todo.list_id) ?? '默认清单') : '默认清单'
+                        }
+                        subtaskCount={subs.length}
+                        completedSubtaskCount={subs.filter((s) => s.completed).length}
+                        commentCount={comms.length}
+                        onToggle={onToggleTodo}
+                        onUpdate={onUpdateTodo}
+                        onDelete={onDeleteTodo}
+                        onOpenDetail={onSelectTodo}
+                      />
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Integrated Git-style Contribution Heatmap */}
-      <section className="panel-card heatmap-card" aria-label="Git 风格任务活动热力图">
-        <div className="heatmap-header">
-          <div>
-            <h2 className="card-title">贡献热力图</h2>
-            <p className="card-desc">
-              新建、推进进度、完成任务与撰写日报均会计入每日活跃度（点击格子可联动上方日历查看该日）
-            </p>
-          </div>
-          <div className="heatmap-legend" aria-hidden="true">
-            <span>少</span>
-            <span className="hm-cell level-0" />
-            <span className="hm-cell level-1" />
-            <span className="hm-cell level-2" />
-            <span className="hm-cell level-3" />
-            <span className="hm-cell level-4" />
-            <span>多</span>
-          </div>
-        </div>
-
-        <div className="heatmap-scroll">
-          <div className="heatmap-inner">
-            <div className="heatmap-months" aria-hidden="true">
-              <span className="heatmap-weekday-spacer" />
-              <div className="heatmap-month-track">
-                {heatmapColumns.map((_col, colIdx) => {
-                  const found = monthLabels.find((m) => m.colIndex === colIdx);
-                  return (
-                    <span key={colIdx} className="heatmap-month-cell">
-                      {found ? found.label : ''}
-                    </span>
-                  );
-                })}
+      {/* Detailed Statistics Modal (弹层) */}
+      {statsModalOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stats-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setStatsModalOpen(false);
+          }}
+        >
+          <div className="modal-card modal-wide">
+            <div className="modal-header">
+              <div>
+                <h2 id="stats-modal-title" className="modal-title">
+                  效率统计详情
+                </h2>
+                <p className="modal-desc">全局任务完成趋势、优先级消化率与各清单进展</p>
               </div>
+              <button
+                id="btn-close-stats-modal"
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setStatsModalOpen(false)}
+                aria-label="关闭统计弹层"
+              >
+                <X size={18} />
+              </button>
             </div>
 
-            <div className="heatmap-body">
-              <div className="heatmap-weekdays" aria-hidden="true">
-                <span>一</span>
-                <span />
-                <span>三</span>
-                <span />
-                <span>五</span>
-                <span />
-                <span>日</span>
-              </div>
+            <div className="stats-modal-body">
+              <section className="kpi-grid" aria-label="核心统计指标">
+                <article className="kpi-subcard">
+                  <span className="kpi-label">总完成任务</span>
+                  <strong className="kpi-value">
+                    {metrics.done}
+                    <span className="kpi-unit"> / {metrics.total}</span>
+                  </strong>
+                  <span className="kpi-sub">完成率 {metrics.completionRate}%</span>
+                </article>
 
-              <div className="heatmap-grid">
-                {heatmapColumns.map((col, colIdx) => (
-                  <div key={colIdx} className="heatmap-col">
-                    {col.map((cell) => (
-                      <button
-                        key={cell.dateStr}
-                        type="button"
-                        className={`hm-cell level-${cell.level} ${
-                          selectedDate === cell.dateStr ? 'is-selected' : ''
-                        }`}
-                        title={`${cell.dateStr}：活跃度 ${cell.count}`}
-                        aria-label={`${cell.dateStr} 活跃度 ${cell.count}`}
-                        onClick={() => selectDateAndSyncMonth(cell.dateStr)}
-                      />
+                <article className="kpi-subcard">
+                  <span className="kpi-label">当前连续打卡</span>
+                  <strong className="kpi-value">
+                    {currentStreak}
+                    <span className="kpi-unit"> 天</span>
+                  </strong>
+                  <span className="kpi-sub">最长连续 {longestStreak} 天</span>
+                </article>
+
+                <article className="kpi-subcard">
+                  <span className="kpi-label">任务平均进度</span>
+                  <strong className="kpi-value">
+                    {metrics.avgProgress}
+                    <span className="kpi-unit">%</span>
+                  </strong>
+                  <span className="kpi-sub">进行中 {metrics.inProgress} 项</span>
+                </article>
+
+                <article className="kpi-subcard">
+                  <span className="kpi-label">累计每日进展</span>
+                  <strong className="kpi-value">
+                    {dailyLogs.length}
+                    <span className="kpi-unit"> 篇</span>
+                  </strong>
+                  <span className="kpi-sub">覆盖近 {HEATMAP_WEEKS} 周</span>
+                </article>
+              </section>
+
+              <div className="analytics-two-col">
+                <section className="kpi-subcard">
+                  <h3 className="card-title">近 14 天每日活跃趋势</h3>
+                  <div className="trend-bars" role="img" aria-label="近14天活跃柱状图">
+                    {metrics.recent14.map((day) => {
+                      const heightPct = Math.max(8, Math.round((day.count / metrics.max14) * 100));
+                      return (
+                        <div
+                          key={day.dateStr}
+                          className="trend-col"
+                          title={`${day.dateStr}: ${day.count}`}
+                        >
+                          <div className="trend-bar-track">
+                            <div
+                              className={`trend-bar-fill ${day.count === 0 ? 'is-empty' : ''}`}
+                              style={{ height: `${heightPct}%` }}
+                            />
+                          </div>
+                          <span className="trend-label">{day.label.split('/')[1]}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="kpi-subcard">
+                  <h3 className="card-title">状态与优先级分布</h3>
+
+                  <div className="stacked-status-bar" aria-label="状态比例">
+                    {metrics.total > 0 ? (
+                      <>
+                        <div
+                          className="stacked-seg seg-done"
+                          style={{ width: `${(metrics.done / metrics.total) * 100}%` }}
+                          title={`已完成 ${metrics.done}`}
+                        />
+                        <div
+                          className="stacked-seg seg-progress"
+                          style={{ width: `${(metrics.inProgress / metrics.total) * 100}%` }}
+                          title={`进行中 ${metrics.inProgress}`}
+                        />
+                        <div
+                          className="stacked-seg seg-todo"
+                          style={{ width: `${(metrics.todoCount / metrics.total) * 100}%` }}
+                          title={`待开始 ${metrics.todoCount}`}
+                        />
+                      </>
+                    ) : (
+                      <div className="stacked-seg seg-todo" style={{ width: '100%' }} />
+                    )}
+                  </div>
+
+                  <div className="stacked-legend">
+                    <span>
+                      <i className="dot-done" /> 已完成 {metrics.done}
+                    </span>
+                    <span>
+                      <i className="dot-progress" /> 进行中 {metrics.inProgress}
+                    </span>
+                    <span>
+                      <i className="dot-todo" /> 待开始 {metrics.todoCount}
+                    </span>
+                  </div>
+
+                  <div className="priority-bars">
+                    {metrics.priorityBreakdown.map((item) => (
+                      <div key={item.key} className="priority-stat-row">
+                        <div className="priority-stat-top">
+                          <span>
+                            <span className={`priority-dot ${item.key}`} /> {item.label}
+                          </span>
+                          <span>
+                            {item.done}/{item.total} ({item.pct}%)
+                          </span>
+                        </div>
+                        <div className="todo-mini-track">
+                          <div
+                            className={`todo-mini-fill fill-${item.key}`}
+                            style={{ width: `${item.pct}%` }}
+                          />
+                        </div>
+                      </div>
                     ))}
                   </div>
-                ))}
+                </section>
               </div>
+
+              <section className="kpi-subcard">
+                <h3 className="card-title">各清单完成进度</h3>
+                <div className="list-progress-grid">
+                  {listSummaries.map(({ list, total, completed, avg }) => (
+                    <button
+                      key={list.id}
+                      type="button"
+                      className="list-progress-row"
+                      onClick={() => {
+                        setStatsModalOpen(false);
+                        onOpenList(list.id);
+                      }}
+                    >
+                      <div className="list-progress-info">
+                        <span className="list-progress-name">
+                          <strong>{list.title}</strong>
+                        </span>
+                        <span className="list-progress-meta">
+                          已完成 {completed}/{total} · 平均进度 {avg}%
+                        </span>
+                      </div>
+                      <div className="todo-mini-track wide">
+                        <div className="todo-mini-fill" style={{ width: `${avg}%` }} />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
             </div>
           </div>
         </div>
-      </section>
-
-      {/* KPI Strip */}
-      <section className="kpi-grid" aria-label="核心统计指标">
-        <article className="panel-card kpi-card">
-          <span className="kpi-label">总完成任务</span>
-          <strong className="kpi-value">
-            {metrics.done}
-            <span className="kpi-unit"> / {metrics.total}</span>
-          </strong>
-          <span className="kpi-sub">
-            完成率 {metrics.total === 0 ? 0 : Math.round((metrics.done / metrics.total) * 100)}%
-          </span>
-        </article>
-
-        <article className="panel-card kpi-card">
-          <span className="kpi-label">当前连续打卡</span>
-          <strong className="kpi-value">
-            {currentStreak}
-            <span className="kpi-unit"> 天</span>
-          </strong>
-          <span className="kpi-sub">最长连续 {longestStreak} 天</span>
-        </article>
-
-        <article className="panel-card kpi-card">
-          <span className="kpi-label">任务平均进度</span>
-          <strong className="kpi-value">
-            {metrics.avgProgress}
-            <span className="kpi-unit">%</span>
-          </strong>
-          <span className="kpi-sub">进行中 {metrics.inProgress} 项</span>
-        </article>
-
-        <article className="panel-card kpi-card">
-          <span className="kpi-label">累计每日进展</span>
-          <strong className="kpi-value">
-            {dailyLogs.length}
-            <span className="kpi-unit"> 篇</span>
-          </strong>
-          <span className="kpi-sub">覆盖近 {HEATMAP_WEEKS} 周趋势</span>
-        </article>
-      </section>
-
-      {/* Trend & Breakdown */}
-      <div className="analytics-two-col">
-        <section className="panel-card breakdown-card">
-          <h2 className="card-title">近 14 天每日活跃趋势</h2>
-          <p className="card-desc">每日推进、完成任务与写日报的活跃强度</p>
-          <div className="trend-bars" role="img" aria-label="近14天活跃柱状图">
-            {metrics.recent14.map((day) => {
-              const heightPct = Math.max(8, Math.round((day.count / metrics.max14) * 100));
-              return (
-                <div key={day.dateStr} className="trend-col" title={`${day.dateStr}: ${day.count}`}>
-                  <div className="trend-bar-track">
-                    <div
-                      className={`trend-bar-fill ${day.count === 0 ? 'is-empty' : ''}`}
-                      style={{ height: `${heightPct}%` }}
-                    />
-                  </div>
-                  <span className="trend-label">{day.label.split('/')[1]}</span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="panel-card breakdown-card">
-          <h2 className="card-title">状态与优先级分布</h2>
-          <p className="card-desc">全局任务进展结构与各优先级完成率</p>
-
-          <div className="stacked-status-bar" aria-label="状态比例">
-            {metrics.total > 0 ? (
-              <>
-                <div
-                  className="stacked-seg seg-done"
-                  style={{ width: `${(metrics.done / metrics.total) * 100}%` }}
-                  title={`已完成 ${metrics.done}`}
-                />
-                <div
-                  className="stacked-seg seg-progress"
-                  style={{ width: `${(metrics.inProgress / metrics.total) * 100}%` }}
-                  title={`进行中 ${metrics.inProgress}`}
-                />
-                <div
-                  className="stacked-seg seg-todo"
-                  style={{ width: `${(metrics.todoCount / metrics.total) * 100}%` }}
-                  title={`待开始 ${metrics.todoCount}`}
-                />
-              </>
-            ) : (
-              <div className="stacked-seg seg-todo" style={{ width: '100%' }} />
-            )}
-          </div>
-
-          <div className="stacked-legend">
-            <span>
-              <i className="dot-done" /> 已完成 {metrics.done}
-            </span>
-            <span>
-              <i className="dot-progress" /> 进行中 {metrics.inProgress}
-            </span>
-            <span>
-              <i className="dot-todo" /> 待开始 {metrics.todoCount}
-            </span>
-          </div>
-
-          <div className="priority-bars">
-            {metrics.priorityBreakdown.map((item) => (
-              <div key={item.key} className="priority-stat-row">
-                <div className="priority-stat-top">
-                  <span>
-                    <span className={`priority-dot ${item.key}`} /> {item.label}
-                  </span>
-                  <span>
-                    {item.done}/{item.total} ({item.pct}%)
-                  </span>
-                </div>
-                <div className="todo-mini-track">
-                  <div
-                    className={`todo-mini-fill fill-${item.key}`}
-                    style={{ width: `${item.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* Per-list Progress */}
-      <section className="panel-card breakdown-card">
-        <h2 className="card-title">各清单完成进度</h2>
-        <p className="card-desc">点击任意清单直接进入管理任务</p>
-        <div className="list-progress-grid">
-          {listSummaries.map(({ list, total, completed, avg }) => (
-            <button
-              key={list.id}
-              type="button"
-              className="list-progress-row"
-              onClick={() => onOpenList(list.id)}
-            >
-              <div className="list-progress-info">
-                <span className="list-progress-name">
-                  <strong>{list.title}</strong>
-                </span>
-                <span className="list-progress-meta">
-                  已完成 {completed}/{total} · 平均进度 {avg}%
-                </span>
-              </div>
-              <div className="todo-mini-track wide">
-                <div className="todo-mini-fill" style={{ width: `${avg}%` }} />
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
+      )}
     </div>
   );
 }

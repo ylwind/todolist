@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BarChart3,
   BookOpen,
-  CalendarDays,
   Check,
   CheckCheck,
   FolderKanban,
@@ -641,8 +641,8 @@ export function TodoWorkspace({
                 className={`topnav-tab ${activeTab === 'calendar' ? 'is-active' : ''}`}
                 onClick={() => setActiveTab('calendar')}
               >
-                <CalendarDays size={15} />
-                <span>日历与统计</span>
+                <BarChart3 size={15} />
+                <span>统计</span>
               </button>
             </nav>
           </div>
