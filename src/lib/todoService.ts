@@ -4,6 +4,7 @@ import type {
   AppMode,
   AppUser,
   DailyLog,
+  NewSubtaskInput,
   NewTodoInput,
   NewTodoListInput,
   Todo,
@@ -11,6 +12,7 @@ import type {
   TodoComment,
   TodoList,
   TodoSubtask,
+  UpdateSubtaskInput,
   UpdateTodoInput,
   UpdateTodoListInput,
   UpsertDailyLogInput,
@@ -327,6 +329,7 @@ function normalizeTodoRow(row: Partial<Todo> & { id: string; user_id: string; ti
     typeof row.progress === 'number' ? row.progress : completed ? 100 : 0;
   const status =
     row.status ?? (completed || progress === 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo');
+  const isMine = row.is_mine !== undefined ? Boolean(row.is_mine) : true;
   return {
     id: row.id,
     user_id: row.user_id,
@@ -337,16 +340,50 @@ function normalizeTodoRow(row: Partial<Todo> & { id: string; user_id: string; ti
     status,
     progress,
     priority: row.priority ?? 'medium',
+    start_date: row.start_date ?? null,
     due_date: row.due_date ?? null,
+    is_mine: isMine,
+    assignee_name: isMine ? '' : (row.assignee_name ?? ''),
     completed_at: row.completed_at ?? (completed ? row.updated_at ?? row.created_at ?? null : null),
     created_at: row.created_at ?? new Date().toISOString(),
     updated_at: row.updated_at ?? new Date().toISOString(),
   };
 }
 
+function normalizeSubtaskRow(
+  row: Partial<TodoSubtask> & { id: string; todo_id: string; user_id: string; title: string }
+): TodoSubtask {
+  const completed = Boolean(row.completed);
+  const progress =
+    typeof row.progress === 'number' ? row.progress : completed ? 100 : 0;
+  const status =
+    row.status ?? (completed || progress === 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo');
+  const isMine = row.is_mine !== undefined ? Boolean(row.is_mine) : true;
+  return {
+    id: row.id,
+    todo_id: row.todo_id,
+    user_id: row.user_id,
+    title: row.title,
+    notes: row.notes ?? '',
+    completed,
+    status,
+    progress,
+    priority: row.priority ?? 'medium',
+    start_date: row.start_date ?? null,
+    due_date: row.due_date ?? null,
+    is_mine: isMine,
+    assignee_name: isMine ? '' : (row.assignee_name ?? ''),
+    depends_on_ids: Array.isArray(row.depends_on_ids) ? row.depends_on_ids : [],
+    completed_at: row.completed_at ?? (completed ? row.updated_at ?? row.created_at ?? null : null),
+    position: typeof row.position === 'number' ? row.position : 0,
+    created_at: row.created_at ?? new Date().toISOString(),
+    updated_at: row.updated_at ?? row.created_at ?? new Date().toISOString(),
+  };
+}
+
 export async function fetchUserTodos(mode: AppMode, userId: string): Promise<Todo[]> {
   if (mode === 'demo') {
-    return demoStore.listTodosByUser(userId);
+    return demoStore.listTodosByUser(userId).map(normalizeTodoRow);
   }
 
   const client = getSupabaseClient();
@@ -364,7 +401,7 @@ export async function fetchUserTodos(mode: AppMode, userId: string): Promise<Tod
 
 export async function fetchTodosByList(mode: AppMode, listId: string): Promise<Todo[]> {
   if (mode === 'demo') {
-    return demoStore.listTodosByList(listId);
+    return demoStore.listTodosByList(listId).map(normalizeTodoRow);
   }
 
   const client = getSupabaseClient();
@@ -407,7 +444,7 @@ export async function createTodo(
   input: NewTodoInput
 ): Promise<Todo> {
   if (mode === 'demo') {
-    return demoStore.createTodo(userId, input);
+    return normalizeTodoRow(demoStore.createTodo(userId, input));
   }
 
   const client = getSupabaseClient();
@@ -415,6 +452,7 @@ export async function createTodo(
 
   const initialProgress = Math.max(0, Math.min(100, Math.round(input.progress ?? 0)));
   const isDone = initialProgress === 100;
+  const isMine = input.is_mine !== undefined ? input.is_mine : true;
 
   const { data, error } = await client
     .from('todos')
@@ -427,7 +465,10 @@ export async function createTodo(
       status: isDone ? 'done' : initialProgress > 0 ? 'in_progress' : 'todo',
       progress: initialProgress,
       priority: input.priority ?? 'medium',
+      start_date: input.start_date || null,
       due_date: input.due_date || null,
+      is_mine: isMine,
+      assignee_name: isMine ? '' : (input.assignee_name ?? '').trim(),
       completed_at: isDone ? new Date().toISOString() : null,
     })
     .select('*')
@@ -447,7 +488,7 @@ export async function updateTodo(
   previous?: Todo
 ): Promise<Todo> {
   if (mode === 'demo') {
-    return demoStore.updateTodo(userId, id, patch);
+    return normalizeTodoRow(demoStore.updateTodo(userId, id, patch));
   }
 
   const client = getSupabaseClient();
@@ -461,7 +502,17 @@ export async function updateTodo(
   if (patch.title !== undefined) payload.title = patch.title.trim();
   if (patch.notes !== undefined) payload.notes = patch.notes.trim();
   if (patch.priority !== undefined) payload.priority = patch.priority;
+  if (patch.start_date !== undefined) payload.start_date = patch.start_date || null;
   if (patch.due_date !== undefined) payload.due_date = patch.due_date || null;
+  if (patch.is_mine !== undefined) {
+    payload.is_mine = patch.is_mine;
+    if (patch.is_mine) {
+      payload.assignee_name = '';
+    }
+  }
+  if (patch.assignee_name !== undefined && patch.is_mine !== true) {
+    payload.assignee_name = patch.assignee_name.trim();
+  }
 
   const { data, error } = await client
     .from('todos')
@@ -523,13 +574,13 @@ export async function clearCompletedTodos(
 }
 
 // ============================================================================
-// Subtasks
+// Subtasks (Aligned fields with parent Todo, max 1 level, with dependencies)
 // ============================================================================
 
 export async function fetchSubtasks(mode: AppMode, todoIds: string[]): Promise<TodoSubtask[]> {
   if (todoIds.length === 0) return [];
   if (mode === 'demo') {
-    return demoStore.listSubtasks(todoIds);
+    return demoStore.listSubtasks(todoIds).map(normalizeSubtaskRow);
   }
 
   const client = getSupabaseClient();
@@ -543,62 +594,115 @@ export async function fetchSubtasks(mode: AppMode, todoIds: string[]): Promise<T
     .order('created_at', { ascending: true });
 
   if (error) throw new Error(formatAuthError(error.message));
-  return (data ?? []) as TodoSubtask[];
+  return ((data ?? []) as TodoSubtask[]).map(normalizeSubtaskRow);
 }
 
 export async function createSubtask(
   mode: AppMode,
   userId: string,
   todoId: string,
-  title: string,
+  input: NewSubtaskInput | string,
   position: number
 ): Promise<TodoSubtask> {
+  const normalizedInput: NewSubtaskInput =
+    typeof input === 'string' ? { title: input } : input;
+
   if (mode === 'demo') {
-    return demoStore.createSubtask(userId, todoId, title);
+    return normalizeSubtaskRow(demoStore.createSubtask(userId, todoId, normalizedInput));
   }
 
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase 尚未配置');
+
+  const initialProgress = Math.max(0, Math.min(100, Math.round(normalizedInput.progress ?? 0)));
+  const isDone = initialProgress === 100;
+  const isMine = normalizedInput.is_mine !== undefined ? normalizedInput.is_mine : true;
 
   const { data, error } = await client
     .from('todo_subtasks')
     .insert({
       todo_id: todoId,
       user_id: userId,
-      title: title.trim(),
-      completed: false,
+      title: normalizedInput.title.trim(),
+      notes: (normalizedInput.notes ?? '').trim(),
+      completed: isDone,
+      status: isDone ? 'done' : initialProgress > 0 ? 'in_progress' : 'todo',
+      progress: initialProgress,
+      priority: normalizedInput.priority ?? 'medium',
+      start_date: normalizedInput.start_date || null,
+      due_date: normalizedInput.due_date || null,
+      is_mine: isMine,
+      assignee_name: isMine ? '' : (normalizedInput.assignee_name ?? '').trim(),
+      depends_on_ids: normalizedInput.depends_on_ids ?? [],
+      completed_at: isDone ? new Date().toISOString() : null,
       position,
     })
     .select('*')
     .single();
 
   if (error) throw new Error(formatAuthError(error.message));
-  return data as TodoSubtask;
+  return normalizeSubtaskRow(data as TodoSubtask);
 }
 
-export async function toggleSubtask(
+export async function updateSubtask(
   mode: AppMode,
   userId: string,
   subtaskId: string,
-  completed: boolean
+  patch: UpdateSubtaskInput,
+  previous?: TodoSubtask
 ): Promise<TodoSubtask> {
   if (mode === 'demo') {
-    return demoStore.toggleSubtask(userId, subtaskId, completed);
+    return normalizeSubtaskRow(demoStore.updateSubtask(userId, subtaskId, patch));
   }
 
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase 尚未配置');
 
+  const normalized = normalizeTodoProgress(patch, previous);
+  const payload: Record<string, unknown> = {
+    ...normalized,
+  };
+  if (patch.title !== undefined) payload.title = patch.title.trim();
+  if (patch.notes !== undefined) payload.notes = patch.notes.trim();
+  if (patch.priority !== undefined) payload.priority = patch.priority;
+  if (patch.start_date !== undefined) payload.start_date = patch.start_date || null;
+  if (patch.due_date !== undefined) payload.due_date = patch.due_date || null;
+  if (patch.is_mine !== undefined) {
+    payload.is_mine = patch.is_mine;
+    if (patch.is_mine) {
+      payload.assignee_name = '';
+    }
+  }
+  if (patch.assignee_name !== undefined && patch.is_mine !== true) {
+    payload.assignee_name = patch.assignee_name.trim();
+  }
+  if (patch.depends_on_ids !== undefined) {
+    payload.depends_on_ids = patch.depends_on_ids;
+  }
+  if (patch.position !== undefined) {
+    payload.position = patch.position;
+  }
+
   const { data, error } = await client
     .from('todo_subtasks')
-    .update({ completed })
+    .update(payload)
     .eq('id', subtaskId)
     .eq('user_id', userId)
     .select('*')
     .single();
 
   if (error) throw new Error(formatAuthError(error.message));
-  return data as TodoSubtask;
+  return normalizeSubtaskRow(data as TodoSubtask);
+}
+
+export async function toggleSubtask(
+  mode: AppMode,
+  userId: string,
+  subtaskId: string,
+  completed: boolean,
+  previous?: TodoSubtask
+): Promise<TodoSubtask> {
+  return updateSubtask(mode, userId, subtaskId, { completed }, previous);
 }
 
 export async function deleteSubtask(

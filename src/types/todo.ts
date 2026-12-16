@@ -64,7 +64,10 @@ export interface Todo {
   status: TodoStatus;
   progress: number;
   priority: Priority;
+  start_date: string | null;
   due_date: string | null;
+  is_mine: boolean;
+  assignee_name: string;
   completed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -75,8 +78,11 @@ export interface NewTodoInput {
   title: string;
   notes?: string;
   priority?: Priority;
+  start_date?: string | null;
   due_date?: string | null;
   progress?: number;
+  is_mine?: boolean;
+  assignee_name?: string;
 }
 
 export interface UpdateTodoInput {
@@ -87,7 +93,10 @@ export interface UpdateTodoInput {
   status?: TodoStatus;
   progress?: number;
   priority?: Priority;
+  start_date?: string | null;
   due_date?: string | null;
+  is_mine?: boolean;
+  assignee_name?: string;
   completed_at?: string | null;
 }
 
@@ -96,9 +105,48 @@ export interface TodoSubtask {
   todo_id: string;
   user_id: string;
   title: string;
+  notes: string;
   completed: boolean;
+  status: TodoStatus;
+  progress: number;
+  priority: Priority;
+  start_date: string | null;
+  due_date: string | null;
+  is_mine: boolean;
+  assignee_name: string;
+  depends_on_ids: string[];
+  completed_at: string | null;
   position: number;
   created_at: string;
+  updated_at: string;
+}
+
+export interface NewSubtaskInput {
+  title: string;
+  notes?: string;
+  priority?: Priority;
+  start_date?: string | null;
+  due_date?: string | null;
+  progress?: number;
+  is_mine?: boolean;
+  assignee_name?: string;
+  depends_on_ids?: string[];
+}
+
+export interface UpdateSubtaskInput {
+  title?: string;
+  notes?: string;
+  completed?: boolean;
+  status?: TodoStatus;
+  progress?: number;
+  priority?: Priority;
+  start_date?: string | null;
+  due_date?: string | null;
+  is_mine?: boolean;
+  assignee_name?: string;
+  depends_on_ids?: string[];
+  completed_at?: string | null;
+  position?: number;
 }
 
 export interface TodoComment {

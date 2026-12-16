@@ -2,6 +2,7 @@ import type {
   ActivityAction,
   AppUser,
   DailyLog,
+  NewSubtaskInput,
   NewTodoInput,
   NewTodoListInput,
   Todo,
@@ -10,6 +11,7 @@ import type {
   TodoList,
   TodoStatus,
   TodoSubtask,
+  UpdateSubtaskInput,
   UpdateTodoInput,
   UpdateTodoListInput,
   UpsertDailyLogInput,
@@ -156,6 +158,12 @@ function seedDemoDataForUser(user: AppUser): void {
   const todo5Id = createId();
   const todo6Id = createId();
 
+  const sub1Id = createId();
+  const sub2Id = createId();
+  const sub3Id = createId();
+  const sub4Id = createId();
+  const sub5Id = createId();
+
   const newTodos: Todo[] = [
     {
       id: todo1Id,
@@ -167,7 +175,10 @@ function seedDemoDataForUser(user: AppUser): void {
       status: 'in_progress',
       progress: 65,
       priority: 'high',
-      due_date: getDateOffset(0),
+      start_date: getDateOffset(-1),
+      due_date: getDateOffset(1),
+      is_mine: true,
+      assignee_name: '',
       completed_at: null,
       created_at: getIsoOffset(-2),
       updated_at: now,
@@ -177,12 +188,15 @@ function seedDemoDataForUser(user: AppUser): void {
       user_id: user.id,
       list_id: workListId,
       title: '核对首页与日历交互细节',
-      notes: '确认移动端响应与键盘快捷操作体验',
+      notes: '确认移动端响应与键盘快捷操作体验，对接设计同学联调走查',
       completed: false,
       status: 'todo',
       progress: 0,
       priority: 'medium',
+      start_date: getDateOffset(0),
       due_date: getDateOffset(0),
+      is_mine: false,
+      assignee_name: '林小北（设计）',
       completed_at: null,
       created_at: getIsoOffset(-1),
       updated_at: now,
@@ -197,7 +211,10 @@ function seedDemoDataForUser(user: AppUser): void {
       status: 'in_progress',
       progress: 40,
       priority: 'high',
+      start_date: getDateOffset(-4),
       due_date: getDateOffset(-2),
+      is_mine: true,
+      assignee_name: '',
       completed_at: null,
       created_at: getIsoOffset(-4),
       updated_at: getIsoOffset(-1),
@@ -212,7 +229,10 @@ function seedDemoDataForUser(user: AppUser): void {
       status: 'done',
       progress: 100,
       priority: 'medium',
-      due_date: getDateOffset(0),
+      start_date: getDateOffset(-1),
+      due_date: getDateOffset(1),
+      is_mine: true,
+      assignee_name: '',
       completed_at: now,
       created_at: getIsoOffset(-3),
       updated_at: now,
@@ -227,7 +247,10 @@ function seedDemoDataForUser(user: AppUser): void {
       status: 'in_progress',
       progress: 50,
       priority: 'medium',
+      start_date: getDateOffset(-2),
       due_date: getDateOffset(2),
+      is_mine: true,
+      assignee_name: '',
       completed_at: null,
       created_at: getIsoOffset(-5),
       updated_at: now,
@@ -242,7 +265,10 @@ function seedDemoDataForUser(user: AppUser): void {
       status: 'done',
       progress: 100,
       priority: 'low',
+      start_date: getDateOffset(-5),
       due_date: getDateOffset(-3),
+      is_mine: true,
+      assignee_name: '',
       completed_at: getIsoOffset(-3),
       created_at: getIsoOffset(-6),
       updated_at: getIsoOffset(-3),
@@ -251,49 +277,104 @@ function seedDemoDataForUser(user: AppUser): void {
 
   const newSubtasks: TodoSubtask[] = [
     {
-      id: createId(),
+      id: sub1Id,
       todo_id: todo1Id,
       user_id: user.id,
       title: '整理核心场景与痛点清单',
+      notes: '汇总近两周客户访谈与工单高频诉求',
       completed: true,
+      status: 'done',
+      progress: 100,
+      priority: 'high',
+      start_date: getDateOffset(-2),
+      due_date: getDateOffset(-1),
+      is_mine: true,
+      assignee_name: '',
+      depends_on_ids: [],
+      completed_at: getIsoOffset(-1),
       position: 0,
       created_at: getIsoOffset(-2),
+      updated_at: getIsoOffset(-1),
     },
     {
-      id: createId(),
+      id: sub2Id,
       todo_id: todo1Id,
       user_id: user.id,
       title: '绘制关键页面线框图',
-      completed: true,
+      notes: '覆盖新建弹窗、统计工作台和归档弹窗',
+      completed: false,
+      status: 'in_progress',
+      progress: 60,
+      priority: 'medium',
+      start_date: getDateOffset(-1),
+      due_date: getDateOffset(0),
+      is_mine: false,
+      assignee_name: '林小北（设计）',
+      depends_on_ids: [sub1Id],
+      completed_at: null,
       position: 1,
       created_at: getIsoOffset(-2),
+      updated_at: now,
     },
     {
-      id: createId(),
+      id: sub3Id,
       todo_id: todo1Id,
       user_id: user.id,
-      title: '与设计及开发确认交付节点',
+      title: '与开发确认接口排期与交付节点',
+      notes: '需等线框图定稿后再冻结字段与工期',
       completed: false,
+      status: 'todo',
+      progress: 0,
+      priority: 'high',
+      start_date: getDateOffset(0),
+      due_date: getDateOffset(1),
+      is_mine: false,
+      assignee_name: '陈明（后端）',
+      depends_on_ids: [sub2Id],
+      completed_at: null,
       position: 2,
       created_at: getIsoOffset(-1),
+      updated_at: now,
     },
     {
-      id: createId(),
+      id: sub4Id,
       todo_id: todo4Id,
       user_id: user.id,
       title: '完成章节精读与划线',
+      notes: '重点摘录“深度工作四准则”案例',
       completed: true,
+      status: 'done',
+      progress: 100,
+      priority: 'medium',
+      start_date: getDateOffset(-2),
+      due_date: getDateOffset(-1),
+      is_mine: true,
+      assignee_name: '',
+      depends_on_ids: [],
+      completed_at: getIsoOffset(-1),
       position: 0,
       created_at: getIsoOffset(-4),
+      updated_at: getIsoOffset(-1),
     },
     {
-      id: createId(),
+      id: sub5Id,
       todo_id: todo4Id,
       user_id: user.id,
       title: '在每日进展中整理实践心得',
+      notes: '结合本周排期复盘落地效果',
       completed: false,
+      status: 'todo',
+      progress: 0,
+      priority: 'low',
+      start_date: getDateOffset(0),
+      due_date: getDateOffset(2),
+      is_mine: true,
+      assignee_name: '',
+      depends_on_ids: [sub4Id],
+      completed_at: null,
       position: 1,
       created_at: getIsoOffset(-3),
+      updated_at: now,
     },
   ];
 
@@ -539,6 +620,7 @@ export const demoStore = {
   createTodo(userId: string, input: NewTodoInput): Todo {
     const now = new Date().toISOString();
     const initialProgress = Math.max(0, Math.min(100, Math.round(input.progress ?? 0)));
+    const isMine = input.is_mine !== undefined ? input.is_mine : true;
     const todo: Todo = {
       id: createId(),
       user_id: userId,
@@ -554,7 +636,10 @@ export const demoStore = {
             : 'todo',
       progress: initialProgress,
       priority: input.priority ?? 'medium',
+      start_date: input.start_date || null,
       due_date: input.due_date || null,
+      is_mine: isMine,
+      assignee_name: isMine ? '' : (input.assignee_name ?? '').trim(),
       completed_at: initialProgress === 100 ? now : null,
       created_at: now,
       updated_at: now,
@@ -576,12 +661,22 @@ export const demoStore = {
         wasCompleted = item.completed;
         prevProgress = item.progress;
         const normalized = normalizeTodoProgress(patch, item);
+        const nextIsMine = patch.is_mine !== undefined ? patch.is_mine : (item.is_mine ?? true);
+        const nextAssignee = nextIsMine
+          ? ''
+          : patch.assignee_name !== undefined
+            ? patch.assignee_name.trim()
+            : (item.assignee_name ?? '');
         updated = {
           ...item,
           ...patch,
           ...normalized,
           title: patch.title !== undefined ? patch.title.trim() : item.title,
           notes: patch.notes !== undefined ? patch.notes.trim() : item.notes,
+          start_date: patch.start_date !== undefined ? patch.start_date || null : (item.start_date ?? null),
+          due_date: patch.due_date !== undefined ? patch.due_date || null : item.due_date,
+          is_mine: nextIsMine,
+          assignee_name: nextAssignee,
           updated_at: new Date().toISOString(),
         };
         return updated;
@@ -607,6 +702,11 @@ export const demoStore = {
       DEMO_TODOS_KEY,
       allTodos.filter((item) => !(item.id === id && item.user_id === userId))
     );
+    const allSubtasks = readJson<TodoSubtask[]>(DEMO_SUBTASKS_KEY, []);
+    writeJson(
+      DEMO_SUBTASKS_KEY,
+      allSubtasks.filter((s) => s.todo_id !== id)
+    );
   },
 
   clearCompleted(userId: string, listId?: string | null): void {
@@ -621,7 +721,7 @@ export const demoStore = {
     );
   },
 
-  // Subtasks
+  // Subtasks (Aligned with parent Todo fields, max 1 level, with dependencies)
   listSubtasks(todoIds: string[]): TodoSubtask[] {
     const idSet = new Set(todoIds);
     return readJson<TodoSubtask[]>(DEMO_SUBTASKS_KEY, [])
@@ -629,28 +729,67 @@ export const demoStore = {
       .sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at));
   },
 
-  createSubtask(userId: string, todoId: string, title: string): TodoSubtask {
+  createSubtask(userId: string, todoId: string, input: NewSubtaskInput | string): TodoSubtask {
+    const normalizedInput: NewSubtaskInput =
+      typeof input === 'string' ? { title: input } : input;
     const all = readJson<TodoSubtask[]>(DEMO_SUBTASKS_KEY, []);
     const position = all.filter((s) => s.todo_id === todoId).length;
+    const now = new Date().toISOString();
+    const initialProgress = Math.max(0, Math.min(100, Math.round(normalizedInput.progress ?? 0)));
+    const isDone = initialProgress === 100;
+    const isMine = normalizedInput.is_mine !== undefined ? normalizedInput.is_mine : true;
     const created: TodoSubtask = {
       id: createId(),
       todo_id: todoId,
       user_id: userId,
-      title: title.trim(),
-      completed: false,
+      title: normalizedInput.title.trim(),
+      notes: (normalizedInput.notes ?? '').trim(),
+      completed: isDone,
+      status: isDone ? 'done' : initialProgress > 0 ? 'in_progress' : 'todo',
+      progress: initialProgress,
+      priority: normalizedInput.priority ?? 'medium',
+      start_date: normalizedInput.start_date || null,
+      due_date: normalizedInput.due_date || null,
+      is_mine: isMine,
+      assignee_name: isMine ? '' : (normalizedInput.assignee_name ?? '').trim(),
+      depends_on_ids: normalizedInput.depends_on_ids ?? [],
+      completed_at: isDone ? now : null,
       position,
-      created_at: new Date().toISOString(),
+      created_at: now,
+      updated_at: now,
     };
     writeJson(DEMO_SUBTASKS_KEY, [...all, created]);
     return created;
   },
 
-  toggleSubtask(userId: string, subtaskId: string, completed: boolean): TodoSubtask {
+  updateSubtask(userId: string, subtaskId: string, patch: UpdateSubtaskInput): TodoSubtask {
     const all = readJson<TodoSubtask[]>(DEMO_SUBTASKS_KEY, []);
     let updated: TodoSubtask | null = null;
     const next = all.map((s) => {
       if (s.id === subtaskId && s.user_id === userId) {
-        updated = { ...s, completed };
+        const normalized = normalizeTodoProgress(patch, s);
+        const nextIsMine = patch.is_mine !== undefined ? patch.is_mine : (s.is_mine ?? true);
+        const nextAssignee = nextIsMine
+          ? ''
+          : patch.assignee_name !== undefined
+            ? patch.assignee_name.trim()
+            : (s.assignee_name ?? '');
+        updated = {
+          ...s,
+          ...patch,
+          ...normalized,
+          title: patch.title !== undefined ? patch.title.trim() : s.title,
+          notes: patch.notes !== undefined ? patch.notes.trim() : (s.notes ?? ''),
+          priority: patch.priority ?? s.priority ?? 'medium',
+          start_date:
+            patch.start_date !== undefined ? patch.start_date || null : (s.start_date ?? null),
+          due_date: patch.due_date !== undefined ? patch.due_date || null : (s.due_date ?? null),
+          is_mine: nextIsMine,
+          assignee_name: nextAssignee,
+          depends_on_ids:
+            patch.depends_on_ids !== undefined ? patch.depends_on_ids : (s.depends_on_ids ?? []),
+          updated_at: new Date().toISOString(),
+        };
         return updated;
       }
       return s;
@@ -660,12 +799,23 @@ export const demoStore = {
     return updated;
   },
 
+  toggleSubtask(userId: string, subtaskId: string, completed: boolean): TodoSubtask {
+    return this.updateSubtask(userId, subtaskId, { completed });
+  },
+
   deleteSubtask(userId: string, subtaskId: string): void {
     const all = readJson<TodoSubtask[]>(DEMO_SUBTASKS_KEY, []);
-    writeJson(
-      DEMO_SUBTASKS_KEY,
-      all.filter((s) => !(s.id === subtaskId && s.user_id === userId))
-    );
+    const remaining = all
+      .filter((s) => !(s.id === subtaskId && s.user_id === userId))
+      .map((s) =>
+        (s.depends_on_ids ?? []).includes(subtaskId)
+          ? {
+              ...s,
+              depends_on_ids: (s.depends_on_ids ?? []).filter((id) => id !== subtaskId),
+            }
+          : s
+      );
+    writeJson(DEMO_SUBTASKS_KEY, remaining);
   },
 
   // Comments

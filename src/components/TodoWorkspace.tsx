@@ -16,6 +16,10 @@ import {
 import { formatDateISO } from '../lib/demoStore';
 import { getSupabaseClient } from '../lib/supabase';
 import {
+  getUnmetDependencies,
+  isIncompleteTaskCoveredOnDate,
+} from '../lib/taskSchedule';
+import {
   createComment,
   createSubtask,
   createTodo,
@@ -32,6 +36,7 @@ import {
   fetchUserLists,
   fetchUserTodos,
   toggleSubtask,
+  updateSubtask,
   updateTodo,
   updateTodoList,
   upsertDailyLog,
@@ -40,12 +45,14 @@ import type {
   AppMode,
   AppUser,
   DailyLog,
+  NewSubtaskInput,
   NewTodoListInput,
   Todo,
   TodoActivityLog,
   TodoComment,
   TodoList,
   TodoSubtask,
+  UpdateSubtaskInput,
   UpdateTodoInput,
   UpsertDailyLogInput,
   WorkspaceTab,
@@ -126,6 +133,7 @@ export function TodoWorkspace({
   // Modals & drawer
   const [searchOpen, setSearchOpen] = useState(false);
   const [newTodoModalOpen, setNewTodoModalOpen] = useState(false);
+  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const [listModalOpen, setListModalOpen] = useState(false);
   const [editingList, setEditingList] = useState<TodoList | null>(null);
   const [detailTodoId, setDetailTodoId] = useState<string | null>(null);
@@ -298,10 +306,13 @@ export function TodoWorkspace({
     return myTodos.find((t) => t.id === detailTodoId) ?? null;
   }, [detailTodoId, myTodos]);
 
+  const editingTodo = useMemo(() => {
+    if (!editingTodoId) return null;
+    return myTodos.find((t) => t.id === editingTodoId) ?? null;
+  }, [editingTodoId, myTodos]);
+
   const todayPendingCount = useMemo(() => {
-    return myTodos.filter(
-      (t) => !t.completed && t.due_date && t.due_date <= todayStr
-    ).length;
+    return myTodos.filter((t) => isIncompleteTaskCoveredOnDate(t, todayStr, todayStr)).length;
   }, [myTodos, todayStr]);
 
   async function refreshActivity() {
@@ -341,7 +352,7 @@ export function TodoWorkspace({
     }
   }
 
-  // Create Todo + optional initial subtasks from NewTodoModal
+  // Create Todo + optional initial aligned subtasks (remapping draft dependency IDs)
   async function handleCreateFromModal({ todo, initialSubtasks }: CreateTodoModalPayload) {
     setSubmitting(true);
     setError(null);
@@ -354,13 +365,50 @@ export function TodoWorkspace({
         list_id: targetListId,
       });
 
-      let createdSubtasks: TodoSubtask[] = [];
+      const createdSubtasks: TodoSubtask[] = [];
       if (initialSubtasks.length > 0) {
-        createdSubtasks = await Promise.all(
-          initialSubtasks.map((title, idx) =>
-            createSubtask(mode, user.id, created.id, title, idx)
-          )
-        );
+        const tempToRealId = new Map<string, string>();
+        for (let idx = 0; idx < initialSubtasks.length; idx++) {
+          const draft = initialSubtasks[idx];
+          const createdSub = await createSubtask(
+            mode,
+            user.id,
+            created.id,
+            {
+              title: draft.title,
+              notes: draft.notes,
+              priority: draft.priority,
+              start_date: draft.start_date,
+              due_date: draft.due_date,
+              progress: draft.progress,
+              is_mine: draft.is_mine,
+              assignee_name: draft.assignee_name,
+              depends_on_ids: [],
+            },
+            idx
+          );
+          tempToRealId.set(draft.id, createdSub.id);
+          createdSubtasks.push(createdSub);
+        }
+
+        // Second pass: persist any draft dependencies mapped to real subtask IDs
+        for (let idx = 0; idx < initialSubtasks.length; idx++) {
+          const draft = initialSubtasks[idx];
+          const mappedDeps = (draft.depends_on_ids ?? [])
+            .map((tempId) => tempToRealId.get(tempId))
+            .filter((realId): realId is string => Boolean(realId));
+          if (mappedDeps.length > 0) {
+            const targetSub = createdSubtasks[idx];
+            const patched = await updateSubtask(
+              mode,
+              user.id,
+              targetSub.id,
+              { depends_on_ids: mappedDeps },
+              targetSub
+            );
+            createdSubtasks[idx] = patched;
+          }
+        }
       }
 
       setMyTodos((prev) =>
@@ -384,11 +432,18 @@ export function TodoWorkspace({
     const nextCompleted = !todo.completed;
     const nextProgress = nextCompleted ? 100 : 0;
     const nextStatus = nextCompleted ? 'done' : 'todo';
+    const optimisticCompletedAt = nextCompleted ? new Date().toISOString() : null;
 
     setMyTodos((prev) =>
       prev.map((item) =>
         item.id === todo.id
-          ? { ...item, completed: nextCompleted, progress: nextProgress, status: nextStatus }
+          ? {
+              ...item,
+              completed: nextCompleted,
+              progress: nextProgress,
+              status: nextStatus,
+              completed_at: optimisticCompletedAt,
+            }
           : item
       )
     );
@@ -398,7 +453,12 @@ export function TodoWorkspace({
         mode,
         user.id,
         todo.id,
-        { completed: nextCompleted, progress: nextProgress, status: nextStatus },
+        {
+          completed: nextCompleted,
+          progress: nextProgress,
+          status: nextStatus,
+          completed_at: optimisticCompletedAt,
+        },
         todo
       );
       setMyTodos((prev) => prev.map((item) => (item.id === todo.id ? updated : item)));
@@ -438,6 +498,7 @@ export function TodoWorkspace({
     const previous = myTodos;
     setMyTodos((prev) => prev.filter((item) => item.id !== todo.id));
     if (detailTodoId === todo.id) setDetailTodoId(null);
+    if (editingTodoId === todo.id) setEditingTodoId(null);
 
     try {
       await deleteTodo(mode, user.id, todo.id);
@@ -456,8 +517,11 @@ export function TodoWorkspace({
         title: todo.title,
         notes: todo.notes,
         priority: todo.priority,
+        start_date: todo.start_date,
         due_date: todo.due_date,
         progress: todo.progress,
+        is_mine: todo.is_mine,
+        assignee_name: todo.assignee_name,
       });
       setMyTodos((prev) => [recreated, ...prev.filter((t) => t.id !== recreated.id)]);
     } catch (err) {
@@ -465,25 +529,64 @@ export function TodoWorkspace({
     }
   }
 
-  // Subtasks handlers
+  // Subtasks handlers (aligned fields, progress rollup, dependency enforcement)
   async function syncProgressFromSubtasks(todoId: string, nextSubtasks: TodoSubtask[]) {
     if (nextSubtasks.length === 0) return;
-    const doneCount = nextSubtasks.filter((s) => s.completed).length;
-    const pct = Math.round((doneCount / nextSubtasks.length) * 100);
+    const totalPct = nextSubtasks.reduce(
+      (sum, s) => sum + (s.completed ? 100 : s.progress),
+      0
+    );
+    const pct = Math.round(totalPct / nextSubtasks.length);
     await handleUpdateTodo(todoId, { progress: pct });
   }
 
-  async function handleAddSubtask(todoId: string, title: string) {
+  async function handleAddSubtask(todoId: string, input: NewSubtaskInput) {
     const existingSubs = subtasksByTodo[todoId] ?? [];
-    const created = await createSubtask(mode, user.id, todoId, title, existingSubs.length);
+    const created = await createSubtask(mode, user.id, todoId, input, existingSubs.length);
     const nextSubs = [...existingSubs, created];
     setSubtasksByTodo((prev) => ({ ...prev, [todoId]: nextSubs }));
     await syncProgressFromSubtasks(todoId, nextSubs);
+    showToast(`已添加子任务「${created.title}」`);
+  }
+
+  async function handleUpdateSubtask(subtask: TodoSubtask, patch: UpdateSubtaskInput) {
+    const existingSubs = subtasksByTodo[subtask.todo_id] ?? [];
+    const wantsDone = patch.completed === true || patch.progress === 100;
+    if (wantsDone && !subtask.completed) {
+      const nextDeps = patch.depends_on_ids ?? subtask.depends_on_ids;
+      const unmet = getUnmetDependencies({ depends_on_ids: nextDeps }, existingSubs);
+      if (unmet.length > 0) {
+        const names = unmet.map((d) => `「${d.title}」`).join('、');
+        showToast(`前置子任务尚未完成：${names}`);
+        throw new Error(`请先完成前置子任务：${names}`);
+      }
+    }
+
+    const updated = await updateSubtask(mode, user.id, subtask.id, patch, subtask);
+    const nextSubs = existingSubs.map((s) => (s.id === updated.id ? updated : s));
+    setSubtasksByTodo((prev) => ({ ...prev, [subtask.todo_id]: nextSubs }));
+    await syncProgressFromSubtasks(subtask.todo_id, nextSubs);
+    showToast(`已更新子任务「${updated.title}」`);
   }
 
   async function handleToggleSubtask(subtask: TodoSubtask) {
-    const updated = await toggleSubtask(mode, user.id, subtask.id, !subtask.completed);
     const existingSubs = subtasksByTodo[subtask.todo_id] ?? [];
+    if (!subtask.completed) {
+      const unmet = getUnmetDependencies(subtask, existingSubs);
+      if (unmet.length > 0) {
+        const names = unmet.map((d) => `「${d.title}」`).join('、');
+        showToast(`请先完成前置子任务：${names}`);
+        return;
+      }
+    }
+
+    const updated = await toggleSubtask(
+      mode,
+      user.id,
+      subtask.id,
+      !subtask.completed,
+      subtask
+    );
     const nextSubs = existingSubs.map((s) => (s.id === updated.id ? updated : s));
     setSubtasksByTodo((prev) => ({ ...prev, [subtask.todo_id]: nextSubs }));
     await syncProgressFromSubtasks(subtask.todo_id, nextSubs);
@@ -492,11 +595,26 @@ export function TodoWorkspace({
   async function handleDeleteSubtask(subtask: TodoSubtask) {
     await deleteSubtask(mode, user.id, subtask.id);
     const existingSubs = subtasksByTodo[subtask.todo_id] ?? [];
-    const nextSubs = existingSubs.filter((s) => s.id !== subtask.id);
-    setSubtasksByTodo((prev) => ({ ...prev, [subtask.todo_id]: nextSubs }));
-    if (nextSubs.length > 0) {
-      await syncProgressFromSubtasks(subtask.todo_id, nextSubs);
+    const remainingRaw = existingSubs.filter((s) => s.id !== subtask.id);
+
+    // Strip deleted subtask ID from any sibling's depends_on_ids
+    const cleanedSubs = await Promise.all(
+      remainingRaw.map(async (s) => {
+        if (!(s.depends_on_ids ?? []).includes(subtask.id)) return s;
+        const nextDeps = s.depends_on_ids.filter((id) => id !== subtask.id);
+        try {
+          return await updateSubtask(mode, user.id, s.id, { depends_on_ids: nextDeps }, s);
+        } catch {
+          return { ...s, depends_on_ids: nextDeps };
+        }
+      })
+    );
+
+    setSubtasksByTodo((prev) => ({ ...prev, [subtask.todo_id]: cleanedSubs }));
+    if (cleanedSubs.length > 0) {
+      await syncProgressFromSubtasks(subtask.todo_id, cleanedSubs);
     }
+    showToast(`已删除子任务「${subtask.title}」`);
   }
 
   // Comment handlers
@@ -700,7 +818,7 @@ export function TodoWorkspace({
           </div>
         )}
 
-        {/* Tab 1: 今天 (Status Tabs + List Filter) */}
+        {/* Tab 1: 今天 (Status Tabs + Ownership + List Filter) */}
         {activeTab === 'today' && (
           loading ? (
             <div className="today-container">
@@ -722,7 +840,10 @@ export function TodoWorkspace({
               subtasksByTodo={subtasksByTodo}
               commentsByTodo={commentsByTodo}
               onToggleTodo={(item) => void handleToggleTodo(item)}
-              onUpdateTodo={handleUpdateTodo}
+              onEditTodo={(item) => {
+                setEditingTodoId(item.id);
+                setNewTodoModalOpen(true);
+              }}
               onDeleteTodo={(item) => void handleDeleteTodo(item)}
               onOpenDetail={(item) => setDetailTodoId(item.id)}
               onRescheduleOverdueToToday={handleRescheduleOverdueToToday}
@@ -794,7 +915,10 @@ export function TodoWorkspace({
             selectedDate={calendarSelectedDate}
             onSelectDate={setCalendarSelectedDate}
             onToggleTodo={(todo) => void handleToggleTodo(todo)}
-            onUpdateTodo={handleUpdateTodo}
+            onEditTodo={(todo) => {
+              setEditingTodoId(todo.id);
+              setNewTodoModalOpen(true);
+            }}
             onDeleteTodo={(todo) => void handleDeleteTodo(todo)}
             onSelectTodo={(todo) => setDetailTodoId(todo.id)}
             onOpenDailyLog={handleOpenDailyLogDate}
@@ -812,7 +936,10 @@ export function TodoWorkspace({
           id="btn-fab-new-todo"
           type="button"
           className="fab-new-todo"
-          onClick={() => setNewTodoModalOpen(true)}
+          onClick={() => {
+            setEditingTodoId(null);
+            setNewTodoModalOpen(true);
+          }}
           aria-label="新建待办"
           title="新建待办 (快捷键 N)"
         >
@@ -838,20 +965,35 @@ export function TodoWorkspace({
         }}
       />
 
-      {/* Spacious New Todo Modal */}
+      {/* Unified Wide Create/Edit Todo Modal */}
       <NewTodoModal
         key={
           newTodoModalOpen
-            ? `open-${activeTab}-${newTodoDefaultListId ?? 'none'}-${newTodoDefaultDueDate}`
+            ? editingTodo
+              ? `edit-${editingTodo.id}-${editingTodo.updated_at}`
+              : `create-${activeTab}-${newTodoDefaultListId ?? 'none'}-${newTodoDefaultDueDate}`
             : 'closed'
         }
         isOpen={newTodoModalOpen}
+        editingTodo={editingTodo}
+        existingSubtasks={editingTodo ? (subtasksByTodo[editingTodo.id] ?? []) : []}
         lists={myLists}
         defaultListId={newTodoDefaultListId}
         defaultDueDate={newTodoDefaultDueDate}
         submitting={submitting}
-        onClose={() => setNewTodoModalOpen(false)}
-        onSubmit={handleCreateFromModal}
+        onClose={() => {
+          setNewTodoModalOpen(false);
+          setEditingTodoId(null);
+        }}
+        onSubmitCreate={handleCreateFromModal}
+        onSubmitUpdate={async (todoId, patch) => {
+          await handleUpdateTodo(todoId, patch);
+          showToast('已保存待办修改');
+        }}
+        onAddSubtask={handleAddSubtask}
+        onUpdateSubtask={handleUpdateSubtask}
+        onToggleSubtask={handleToggleSubtask}
+        onDeleteSubtask={handleDeleteSubtask}
       />
 
       {/* Create/Edit List Modal */}
@@ -875,9 +1017,15 @@ export function TodoWorkspace({
         subtasks={detailTodo ? (subtasksByTodo[detailTodo.id] ?? []) : []}
         comments={detailTodo ? (commentsByTodo[detailTodo.id] ?? []) : []}
         onClose={() => setDetailTodoId(null)}
+        onEditTodoModal={(item) => {
+          setDetailTodoId(null);
+          setEditingTodoId(item.id);
+          setNewTodoModalOpen(true);
+        }}
         onUpdateTodo={handleUpdateTodo}
         onDeleteTodo={(item) => void handleDeleteTodo(item)}
         onAddSubtask={handleAddSubtask}
+        onUpdateSubtask={handleUpdateSubtask}
         onToggleSubtask={handleToggleSubtask}
         onDeleteSubtask={handleDeleteSubtask}
         onAddComment={handleAddComment}

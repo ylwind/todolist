@@ -7,9 +7,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
+import { isTaskInDateScope } from '../lib/taskSchedule';
 import type {
   DailyLog,
   Priority,
@@ -18,9 +20,10 @@ import type {
   TodoComment,
   TodoList,
   TodoSubtask,
-  UpdateTodoInput,
 } from '../types/todo';
 import { TodoItem } from './TodoItem';
+
+type OwnershipFilter = 'all' | 'mine' | 'delegated';
 
 interface CalendarAnalyticsViewProps {
   todos: Todo[];
@@ -34,7 +37,7 @@ interface CalendarAnalyticsViewProps {
   selectedDate: string;
   onSelectDate: (dateStr: string) => void;
   onToggleTodo: (todo: Todo) => void;
-  onUpdateTodo: (id: string, patch: UpdateTodoInput) => Promise<void>;
+  onEditTodo: (todo: Todo) => void;
   onDeleteTodo: (todo: Todo) => void;
   onSelectTodo: (todo: Todo) => void;
   onOpenDailyLog: (dateStr: string) => void;
@@ -116,7 +119,7 @@ export function CalendarAnalyticsView({
   selectedDate,
   onSelectDate,
   onToggleTodo,
-  onUpdateTodo,
+  onEditTodo,
   onDeleteTodo,
   onSelectTodo,
   onOpenDailyLog,
@@ -131,6 +134,7 @@ export function CalendarAnalyticsView({
 
   const [viewYear, setViewYear] = useState(anchorDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(anchorDate.getMonth());
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('all');
   const [statsModalOpen, setStatsModalOpen] = useState(false);
 
   const listNameById = useMemo(() => {
@@ -140,16 +144,20 @@ export function CalendarAnalyticsView({
   }, [lists]);
 
   const scopedTodos = useMemo(() => {
-    if (selectedListId === '__all__') return todos;
-    return todos.filter((t) => t.list_id === selectedListId);
-  }, [todos, selectedListId]);
+    return todos.filter((t) => {
+      if (selectedListId !== '__all__' && t.list_id !== selectedListId) return false;
+      if (ownershipFilter === 'mine' && !t.is_mine) return false;
+      if (ownershipFilter === 'delegated' && t.is_mine) return false;
+      return true;
+    });
+  }, [todos, selectedListId, ownershipFilter]);
 
   const scopedTodoIds = useMemo(() => new Set(scopedTodos.map((t) => t.id)), [scopedTodos]);
 
   const scopedActivityLogs = useMemo(() => {
-    if (selectedListId === '__all__') return activityLogs;
+    if (selectedListId === '__all__' && ownershipFilter === 'all') return activityLogs;
     return activityLogs.filter((l) => l.todo_id && scopedTodoIds.has(l.todo_id));
-  }, [activityLogs, selectedListId, scopedTodoIds]);
+  }, [activityLogs, selectedListId, ownershipFilter, scopedTodoIds]);
 
   const dailyLogMap = useMemo(() => {
     const map = new Map<string, DailyLog>();
@@ -159,31 +167,37 @@ export function CalendarAnalyticsView({
     return map;
   }, [dailyLogs]);
 
-  const todosByDate = useMemo(() => {
-    const map = new Map<string, Todo[]>();
-    for (const todo of scopedTodos) {
-      if (!todo.due_date) continue;
-      const bucket = map.get(todo.due_date) ?? [];
-      bucket.push(todo);
-      map.set(todo.due_date, bucket);
-    }
-    return map;
-  }, [scopedTodos]);
-
   const miniCells = useMemo(
     () => buildMonthCells(viewYear, viewMonth, todayStr),
     [viewYear, viewMonth, todayStr]
   );
 
+  // Unified coverage map for every cell in the visible mini-calendar:
+  // Incomplete tasks whose time span covers the date (+ overdue on today) + tasks completed on that date
+  const todosByCellDate = useMemo(() => {
+    const map = new Map<string, Todo[]>();
+    for (const cell of miniCells) {
+      const matched = scopedTodos.filter((todo) =>
+        isTaskInDateScope(todo, cell.dateStr, todayStr)
+      );
+      if (matched.length > 0) {
+        map.set(cell.dateStr, matched);
+      }
+    }
+    return map;
+  }, [miniCells, scopedTodos, todayStr]);
+
   const selectedDayTodos = useMemo(() => {
-    const items = [...(todosByDate.get(selectedDate) ?? [])];
+    const items = scopedTodos.filter((todo) =>
+      isTaskInDateScope(todo, selectedDate, todayStr)
+    );
     const rank = { high: 0, medium: 1, low: 2 };
     items.sort((a, b) => {
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
       return rank[a.priority] - rank[b.priority];
     });
     return items;
-  }, [todosByDate, selectedDate]);
+  }, [scopedTodos, selectedDate, todayStr]);
 
   const selectedDayJournal = dailyLogMap.get(selectedDate) ?? null;
 
@@ -381,37 +395,53 @@ export function CalendarAnalyticsView({
 
   return (
     <div className="stats-studio">
-      {/* List Filter Bar for Stats & Calendar */}
-      <div className="stats-filter-bar" role="tablist" aria-label="按清单筛选统计">
-        <button
-          id="stats-list-pill-all"
-          type="button"
-          role="tab"
-          aria-selected={selectedListId === '__all__'}
-          className={`list-pill ${selectedListId === '__all__' ? 'is-active' : ''}`}
-          onClick={() => onSelectListId('__all__')}
-        >
-          <span>全部清单</span>
-          <span className="list-pill-count">{todos.length}</span>
-        </button>
+      {/* List & Ownership Filter Bar for Stats & Calendar */}
+      <div className="stats-filter-row">
+        <div className="stats-filter-bar" role="tablist" aria-label="按清单筛选统计">
+          <button
+            id="stats-list-pill-all"
+            type="button"
+            role="tab"
+            aria-selected={selectedListId === '__all__'}
+            className={`list-pill ${selectedListId === '__all__' ? 'is-active' : ''}`}
+            onClick={() => onSelectListId('__all__')}
+          >
+            <span>全部清单</span>
+            <span className="list-pill-count">{todos.length}</span>
+          </button>
 
-        {lists.map((list) => {
-          const active = selectedListId === list.id;
-          const count = todos.filter((t) => t.list_id === list.id).length;
-          return (
-            <button
-              key={list.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`list-pill ${active ? 'is-active' : ''}`}
-              onClick={() => onSelectListId(list.id)}
-            >
-              <span>{list.title}</span>
-              <span className="list-pill-count">{count}</span>
-            </button>
-          );
-        })}
+          {lists.map((list) => {
+            const active = selectedListId === list.id;
+            const count = todos.filter((t) => t.list_id === list.id).length;
+            return (
+              <button
+                key={list.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`list-pill ${active ? 'is-active' : ''}`}
+                onClick={() => onSelectListId(list.id)}
+              >
+                <span>{list.title}</span>
+                <span className="list-pill-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="list-filter-select-wrap" aria-label="按负责方式筛选统计">
+          <UserCheck size={14} />
+          <select
+            id="stats-ownership-filter"
+            className="list-filter-select"
+            value={ownershipFilter}
+            onChange={(e) => setOwnershipFilter(e.target.value as OwnershipFilter)}
+          >
+            <option value="all">全部负责方式</option>
+            <option value="mine">仅看自己完成</option>
+            <option value="delegated">仅看指派他人</option>
+          </select>
+        </label>
       </div>
 
       <section className="cal-studio-layout" aria-label="统计与日历工作台">
@@ -458,7 +488,7 @@ export function CalendarAnalyticsView({
 
             <div className="mini-cal-grid" role="grid">
               {miniCells.map((cell) => {
-                const count = (todosByDate.get(cell.dateStr) ?? []).length;
+                const count = (todosByCellDate.get(cell.dateStr) ?? []).length;
                 const loadLevel = getLoadLevel(count);
                 const isSelected = cell.dateStr === selectedDate;
                 const hasJournal = dailyLogMap.has(cell.dateStr);
@@ -487,7 +517,7 @@ export function CalendarAnalyticsView({
             </div>
 
             <div className="mini-cal-footer">
-              <span className="mini-cal-hint">颜色深浅代表待办数量</span>
+              <span className="mini-cal-hint">颜色深浅代表覆盖待办数</span>
               <div className="heatmap-legend" aria-hidden="true">
                 <span>少</span>
                 <span className="hm-cell level-0" />
@@ -617,7 +647,7 @@ export function CalendarAnalyticsView({
             </div>
           </section>
 
-          {/* Below Heatmap: Selected Date Header + Composer + Todos */}
+          {/* Below Heatmap: Selected Date Header + Todos */}
           <div className="day-main-panel">
             <div className="day-main-header">
               <div className="day-main-title-group">
@@ -630,7 +660,9 @@ export function CalendarAnalyticsView({
                   </h1>
                 </div>
                 <p className="view-subtitle">
-                  当日共 {selectedDayTodos.length} 项待办
+                  当日共 {selectedDayTodos.length} 项（待完成{' '}
+                  {selectedDayTodos.filter((t) => !t.completed).length} · 当日完成{' '}
+                  {selectedDayTodos.filter((t) => t.completed).length}）
                   {selectedDayJournal
                     ? ` · 已写日报《${selectedDayJournal.title || '每日进展'}》`
                     : ''}
@@ -654,7 +686,7 @@ export function CalendarAnalyticsView({
                   <div className="empty-icon" aria-hidden="true">
                     <CheckCheck size={20} />
                   </div>
-                  <h3 className="empty-title">{selectedDate} 暂无排期任务</h3>
+                  <h3 className="empty-title">{selectedDate} 暂无覆盖待办</h3>
                   <p className="empty-desc">
                     点击右下角圆形 + 按钮即可为 {selectedDate} 添加新任务，或点击左侧小日历 / 上方热力图切换日期。
                   </p>
@@ -676,7 +708,7 @@ export function CalendarAnalyticsView({
                         completedSubtaskCount={subs.filter((s) => s.completed).length}
                         commentCount={comms.length}
                         onToggle={onToggleTodo}
-                        onUpdate={onUpdateTodo}
+                        onEdit={onEditTodo}
                         onDelete={onDeleteTodo}
                         onOpenDetail={onSelectTodo}
                       />

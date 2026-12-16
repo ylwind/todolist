@@ -73,11 +73,24 @@ export function GlobalSearchModal({
 
     const matchedTodos = todos.filter((t) => {
       if (!q) return true;
-      if (t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q)) {
+      if (
+        t.title.toLowerCase().includes(q) ||
+        t.notes.toLowerCase().includes(q) ||
+        (t.assignee_name ?? '').toLowerCase().includes(q)
+      ) {
         return true;
       }
       const subs = subtasksByTodo[t.id] ?? [];
-      if (subs.some((s) => s.title.toLowerCase().includes(q))) return true;
+      if (
+        subs.some(
+          (s) =>
+            s.title.toLowerCase().includes(q) ||
+            (s.notes ?? '').toLowerCase().includes(q) ||
+            (s.assignee_name ?? '').toLowerCase().includes(q)
+        )
+      ) {
+        return true;
+      }
       const comms = commentsByTodo[t.id] ?? [];
       if (comms.some((c) => c.content.toLowerCase().includes(q))) return true;
       const listName = t.list_id ? (listNameById.get(t.list_id) ?? '') : '';

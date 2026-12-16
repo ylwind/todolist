@@ -4,18 +4,20 @@ import {
   CheckCheck,
   Clock3,
   FolderKanban,
+  UserCheck,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
+import { classifyTodayTodos } from '../lib/taskSchedule';
 import type {
   Todo,
   TodoComment,
   TodoList,
   TodoSubtask,
-  UpdateTodoInput,
 } from '../types/todo';
 import { TodoItem } from './TodoItem';
 
 type TodayStatusTab = 'all' | 'active' | 'overdue' | 'completed';
+type OwnershipFilter = 'all' | 'mine' | 'delegated';
 
 interface TodayFocusViewProps {
   todos: Todo[];
@@ -25,7 +27,7 @@ interface TodayFocusViewProps {
   subtasksByTodo: Record<string, TodoSubtask[]>;
   commentsByTodo: Record<string, TodoComment[]>;
   onToggleTodo: (todo: Todo) => void;
-  onUpdateTodo: (id: string, patch: UpdateTodoInput) => Promise<void>;
+  onEditTodo: (todo: Todo) => void;
   onDeleteTodo: (todo: Todo) => void;
   onOpenDetail: (todo: Todo) => void;
   onRescheduleOverdueToToday: (overdueTodos: Todo[], todayStr: string) => Promise<void>;
@@ -47,7 +49,7 @@ export function TodayFocusView({
   subtasksByTodo,
   commentsByTodo,
   onToggleTodo,
-  onUpdateTodo,
+  onEditTodo,
   onDeleteTodo,
   onOpenDetail,
   onRescheduleOverdueToToday,
@@ -55,6 +57,7 @@ export function TodayFocusView({
   const [today] = useState(() => new Date());
   const todayStr = formatDateISO(today);
   const [statusTab, setStatusTab] = useState<TodayStatusTab>('all');
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('all');
   const [rescheduling, setRescheduling] = useState(false);
 
   const listNameById = useMemo(() => {
@@ -63,54 +66,18 @@ export function TodayFocusView({
     return map;
   }, [lists]);
 
-  // First filter by selected list
-  const listFilteredTodos = useMemo(() => {
-    if (selectedListId === '__all__') return todos;
-    return todos.filter((t) => t.list_id === selectedListId);
-  }, [todos, selectedListId]);
+  // Filter by selected list and ownership
+  const scopedTodos = useMemo(() => {
+    return todos.filter((t) => {
+      if (selectedListId !== '__all__' && t.list_id !== selectedListId) return false;
+      if (ownershipFilter === 'mine' && !t.is_mine) return false;
+      if (ownershipFilter === 'delegated' && t.is_mine) return false;
+      return true;
+    });
+  }, [todos, selectedListId, ownershipFilter]);
 
   const { overdueTodos, todayActiveTodos, todayCompletedTodos, allScopeTodos, todayAvgProgress } =
-    useMemo(() => {
-      const overdue: Todo[] = [];
-      const activeToday: Todo[] = [];
-      const completedToday: Todo[] = [];
-
-      for (const item of listFilteredTodos) {
-        const completedOnToday =
-          item.completed && item.completed_at?.slice(0, 10) === todayStr;
-
-        if (item.completed) {
-          if (item.due_date === todayStr || completedOnToday) {
-            completedToday.push(item);
-          }
-        } else if (item.due_date && item.due_date < todayStr) {
-          overdue.push(item);
-        } else if (item.due_date === todayStr) {
-          activeToday.push(item);
-        }
-      }
-
-      const priorityRank = { high: 0, medium: 1, low: 2 };
-      overdue.sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''));
-      activeToday.sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority]);
-      completedToday.sort((a, b) =>
-        (b.completed_at ?? b.updated_at).localeCompare(a.completed_at ?? a.updated_at)
-      );
-
-      const scope = [...overdue, ...activeToday, ...completedToday];
-      const avgProgress =
-        scope.length === 0
-          ? 0
-          : Math.round(scope.reduce((sum, t) => sum + t.progress, 0) / scope.length);
-
-      return {
-        overdueTodos: overdue,
-        todayActiveTodos: activeToday,
-        todayCompletedTodos: completedToday,
-        allScopeTodos: scope,
-        todayAvgProgress: avgProgress,
-      };
-    }, [listFilteredTodos, todayStr]);
+    useMemo(() => classifyTodayTodos(scopedTodos, todayStr), [scopedTodos, todayStr]);
 
   const displayedTodos = useMemo(() => {
     if (statusTab === 'active') return todayActiveTodos;
@@ -148,7 +115,7 @@ export function TodayFocusView({
         <div className="today-header-right">
           <div className="progress-summary" aria-label="今日进度">
             <div className="progress-numbers">
-              已完成 <strong>{todayCompletedTodos.length}</strong> / {allScopeTodos.length}（
+              今日完成 <strong>{todayCompletedTodos.length}</strong> / {allScopeTodos.length}（
               {todayAvgProgress}%）
             </div>
             <div
@@ -164,35 +131,75 @@ export function TodayFocusView({
         </div>
       </header>
 
-      {/* Horizontal Status Filter Tabs + List Filter */}
-      <div className="today-controls-bar">
-        <div className="filter-tabs" role="tablist" aria-label="按状态筛选今日任务">
-          {(
-            [
-              { id: 'all', label: '全部', count: allScopeTodos.length },
-              { id: 'active', label: '待完成', count: todayActiveTodos.length },
-              { id: 'overdue', label: '已逾期', count: overdueTodos.length },
-              { id: 'completed', label: '已完成', count: todayCompletedTodos.length },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              id={`today-status-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={statusTab === tab.id}
-              className={`filter-tab ${statusTab === tab.id ? 'is-active' : ''} ${
-                tab.id === 'overdue' && tab.count > 0 ? 'has-alert' : ''
-              }`}
-              onClick={() => setStatusTab(tab.id)}
-            >
-              <span>{tab.label}</span>
-              <span className="filter-count">{tab.count}</span>
-            </button>
-          ))}
+      {/* Horizontal Status Tabs + Ownership Filter + List Filter Bar */}
+      <div className="today-toolbar">
+        <div className="today-status-tabs" role="tablist" aria-label="按任务状态筛选">
+          <button
+            id="today-tab-all"
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'all'}
+            className={`today-status-tab ${statusTab === 'all' ? 'is-active' : ''}`}
+            onClick={() => setStatusTab('all')}
+          >
+            <span>全部</span>
+            <span className="status-tab-count">{allScopeTodos.length}</span>
+          </button>
+
+          <button
+            id="today-tab-active"
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'active'}
+            className={`today-status-tab ${statusTab === 'active' ? 'is-active' : ''}`}
+            onClick={() => setStatusTab('active')}
+          >
+            <span>待完成</span>
+            <span className="status-tab-count">{todayActiveTodos.length}</span>
+          </button>
+
+          <button
+            id="today-tab-overdue"
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'overdue'}
+            className={`today-status-tab is-overdue-tab ${
+              statusTab === 'overdue' ? 'is-active' : ''
+            }`}
+            onClick={() => setStatusTab('overdue')}
+          >
+            <span>已逾期</span>
+            <span className="status-tab-count">{overdueTodos.length}</span>
+          </button>
+
+          <button
+            id="today-tab-completed"
+            type="button"
+            role="tab"
+            aria-selected={statusTab === 'completed'}
+            className={`today-status-tab ${statusTab === 'completed' ? 'is-active' : ''}`}
+            onClick={() => setStatusTab('completed')}
+          >
+            <span>今日已完成</span>
+            <span className="status-tab-count">{todayCompletedTodos.length}</span>
+          </button>
         </div>
 
-        <div className="today-controls-right">
+        <div className="today-filter-controls">
+          <label className="list-filter-select-wrap" aria-label="按负责方式筛选">
+            <UserCheck size={14} />
+            <select
+              id="today-ownership-filter"
+              className="list-filter-select"
+              value={ownershipFilter}
+              onChange={(e) => setOwnershipFilter(e.target.value as OwnershipFilter)}
+            >
+              <option value="all">全部负责方式</option>
+              <option value="mine">仅看自己完成</option>
+              <option value="delegated">仅看指派他人</option>
+            </select>
+          </label>
+
           <label className="list-filter-select-wrap" aria-label="按清单筛选">
             <FolderKanban size={14} />
             <select
@@ -202,9 +209,9 @@ export function TodayFocusView({
               onChange={(e) => onSelectListId(e.target.value)}
             >
               <option value="__all__">全部清单</option>
-              {lists.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.title}
+              {lists.map((list) => (
+                <option key={list.id} value={list.id}>
+                  {list.title}
                 </option>
               ))}
             </select>
@@ -212,46 +219,48 @@ export function TodayFocusView({
         </div>
       </div>
 
-      {/* Overdue Quick Reschedule Banner (when overdue items are visible) */}
+      {/* Overdue Quick Reschedule Banner */}
       {overdueTodos.length > 0 && (statusTab === 'all' || statusTab === 'overdue') && (
-        <div className="overdue-action-strip">
-          <span className="overdue-action-text">
+        <div className="overdue-inline-banner">
+          <div className="overdue-inline-left">
             <AlertTriangle size={15} />
             <span>
-              当前有 <strong>{overdueTodos.length}</strong> 项已逾期待办
+              有 <strong>{overdueTodos.length}</strong> 项待办已逾期未完成
             </span>
-          </span>
+          </div>
           <button
             id="btn-reschedule-overdue"
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-xs"
             onClick={() => void handleRescheduleAll()}
             disabled={rescheduling}
           >
-            <Clock3 size={14} />
-            <span>{rescheduling ? '顺延中...' : '全部顺延到今天'}</span>
+            <Clock3 size={12} />
+            <span>{rescheduling ? '顺延中...' : '全部顺延至今天'}</span>
           </button>
         </div>
       )}
 
       {/* Filtered Task List */}
-      <section className="todo-list-panel" aria-label="今日待办列表">
+      <div className="todo-list-panel">
         {displayedTodos.length === 0 ? (
-          <div className="empty-state compact">
+          <div className="empty-state">
             <div className="empty-icon" aria-hidden="true">
-              <CheckCheck size={20} />
+              <CheckCheck size={24} />
             </div>
-            <h3 className="empty-title">
+            <h2 className="empty-title">
               {statusTab === 'overdue'
-                ? '没有已逾期任务'
+                ? '没有逾期的待办'
                 : statusTab === 'completed'
-                  ? '今天还没有已完成任务'
-                  : statusTab === 'active' && todayCompletedTodos.length > 0
-                    ? '今日待办已全部完成'
-                    : '暂无符合条件的待办'}
-            </h3>
+                  ? '今天还没有已完成的待办'
+                  : statusTab === 'active'
+                    ? '今日待办已全部清零'
+                    : '今天还没有排期任务'}
+            </h2>
             <p className="empty-desc">
-              点击右下角圆形 + 按钮可随时新建待办，或切换上方状态 / 清单筛选。
+              {statusTab === 'all' || statusTab === 'active'
+                ? '点击右下角圆形 + 按钮即可新建待办，支持起止时间、对接人与子任务依赖。'
+                : '可以切换上方状态标签、负责方式或清单筛选查看其它待办。'}
             </p>
           </div>
         ) : (
@@ -269,7 +278,7 @@ export function TodayFocusView({
                   completedSubtaskCount={subs.filter((s) => s.completed).length}
                   commentCount={comms.length}
                   onToggle={onToggleTodo}
-                  onUpdate={onUpdateTodo}
+                  onEdit={onEditTodo}
                   onDelete={onDeleteTodo}
                   onOpenDetail={onOpenDetail}
                 />
@@ -277,7 +286,7 @@ export function TodayFocusView({
             })}
           </ul>
         )}
-      </section>
+      </div>
     </div>
   );
 }

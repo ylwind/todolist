@@ -51,7 +51,10 @@ create table if not exists public.todos (
   status text not null default 'todo' check (status in ('todo', 'in_progress', 'done')),
   progress integer not null default 0 check (progress >= 0 and progress <= 100),
   priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
+  start_date date,
   due_date date,
+  is_mine boolean not null default true,
+  assignee_name text not null default '',
   completed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -61,6 +64,9 @@ create table if not exists public.todos (
 alter table public.todos add column if not exists list_id uuid references public.todo_lists(id) on delete cascade;
 alter table public.todos add column if not exists status text not null default 'todo';
 alter table public.todos add column if not exists progress integer not null default 0;
+alter table public.todos add column if not exists start_date date;
+alter table public.todos add column if not exists is_mine boolean not null default true;
+alter table public.todos add column if not exists assignee_name text not null default '';
 alter table public.todos add column if not exists completed_at timestamptz;
 
 do $$
@@ -91,6 +97,7 @@ where completed = true and (status <> 'done' or progress <> 100 or completed_at 
 create index if not exists todos_user_created_idx on public.todos (user_id, created_at desc);
 create index if not exists todos_list_created_idx on public.todos (list_id, created_at desc);
 create index if not exists todos_due_date_idx on public.todos (due_date);
+create index if not exists todos_start_date_idx on public.todos (start_date);
 
 drop trigger if exists trg_todos_updated_at on public.todos;
 create trigger trg_todos_updated_at
@@ -99,19 +106,79 @@ create trigger trg_todos_updated_at
   execute function public.set_updated_at();
 
 -- ============================================================================
--- 3. 子任务 / 里程碑表 (todo_subtasks)：联动主任务进度
+-- 3. 子任务 / 里程碑表 (todo_subtasks)：与父任务字段对齐（最多一级拆分），支持对接人与依赖关系
 -- ============================================================================
 create table if not exists public.todo_subtasks (
   id uuid primary key default gen_random_uuid(),
   todo_id uuid not null references public.todos(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
   title text not null check (char_length(trim(title)) > 0),
+  notes text not null default '',
   completed boolean not null default false,
+  status text not null default 'todo' check (status in ('todo', 'in_progress', 'done')),
+  progress integer not null default 0 check (progress >= 0 and progress <= 100),
+  priority text not null default 'medium' check (priority in ('low', 'medium', 'high')),
+  start_date date,
+  due_date date,
+  is_mine boolean not null default true,
+  assignee_name text not null default '',
+  depends_on_ids uuid[] not null default '{}',
+  completed_at timestamptz,
   position integer not null default 0,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
+-- 平滑升级旧版 todo_subtasks 表
+alter table public.todo_subtasks add column if not exists notes text not null default '';
+alter table public.todo_subtasks add column if not exists status text not null default 'todo';
+alter table public.todo_subtasks add column if not exists progress integer not null default 0;
+alter table public.todo_subtasks add column if not exists priority text not null default 'medium';
+alter table public.todo_subtasks add column if not exists start_date date;
+alter table public.todo_subtasks add column if not exists due_date date;
+alter table public.todo_subtasks add column if not exists is_mine boolean not null default true;
+alter table public.todo_subtasks add column if not exists assignee_name text not null default '';
+alter table public.todo_subtasks add column if not exists depends_on_ids uuid[] not null default '{}';
+alter table public.todo_subtasks add column if not exists completed_at timestamptz;
+alter table public.todo_subtasks add column if not exists updated_at timestamptz not null default now();
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'todo_subtasks_status_check'
+  ) then
+    alter table public.todo_subtasks
+      add constraint todo_subtasks_status_check check (status in ('todo', 'in_progress', 'done'));
+  end if;
+  if not exists (
+    select 1 from pg_constraint where conname = 'todo_subtasks_progress_check'
+  ) then
+    alter table public.todo_subtasks
+      add constraint todo_subtasks_progress_check check (progress >= 0 and progress <= 100);
+  end if;
+  if not exists (
+    select 1 from pg_constraint where conname = 'todo_subtasks_priority_check'
+  ) then
+    alter table public.todo_subtasks
+      add constraint todo_subtasks_priority_check check (priority in ('low', 'medium', 'high'));
+  end if;
+end;
+$$;
+
+update public.todo_subtasks
+set
+  status = 'done',
+  progress = 100,
+  completed_at = coalesce(completed_at, updated_at, created_at)
+where completed = true and (status <> 'done' or progress <> 100 or completed_at is null);
+
 create index if not exists todo_subtasks_todo_idx on public.todo_subtasks (todo_id, position, created_at);
+
+drop trigger if exists trg_todo_subtasks_updated_at on public.todo_subtasks;
+create trigger trg_todo_subtasks_updated_at
+  before update on public.todo_subtasks
+  for each row
+  execute function public.set_updated_at();
 
 -- ============================================================================
 -- 4. 评论表 (todo_comments)：支持私有备注讨论与公开清单多人评论
