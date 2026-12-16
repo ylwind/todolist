@@ -1,15 +1,24 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Calendar as CalendarIcon, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import {
+  BookOpen,
+  Calendar as CalendarIcon,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+} from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
-import type { NewTodoInput, Priority, Todo, TodoList } from '../types/todo';
+import type { DailyLog, NewTodoInput, Priority, Todo, TodoList } from '../types/todo';
 
 interface CalendarViewProps {
   todos: Todo[];
   lists: TodoList[];
+  dailyLogs: DailyLog[];
   defaultListId: string | null;
   onSelectTodo: (todo: Todo) => void;
   onToggleTodo: (todo: Todo) => void;
   onCreateTodo: (input: NewTodoInput) => Promise<void>;
+  onOpenDailyLog: (dateStr: string) => void;
 }
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -45,10 +54,12 @@ function buildMonthCells(year: number, month: number, todayStr: string): Calenda
 export function CalendarView({
   todos,
   lists,
+  dailyLogs,
   defaultListId,
   onSelectTodo,
   onToggleTodo,
   onCreateTodo,
+  onOpenDailyLog,
 }: CalendarViewProps) {
   const [today] = useState(() => new Date());
   const todayStr = formatDateISO(today);
@@ -64,6 +75,11 @@ export function CalendarView({
   const cells = useMemo(
     () => buildMonthCells(viewYear, viewMonth, todayStr),
     [viewYear, viewMonth, todayStr]
+  );
+
+  const dailyLogDates = useMemo(
+    () => new Set(dailyLogs.map((l) => l.log_date.slice(0, 10))),
+    [dailyLogs]
   );
 
   const todosByDate = useMemo(() => {
@@ -168,6 +184,7 @@ export function CalendarView({
             const dayTodos = todosByDate.get(cell.dateStr) ?? [];
             const isSelected = cell.dateStr === selectedDate;
             const doneCount = dayTodos.filter((t) => t.completed).length;
+            const hasJournal = dailyLogDates.has(cell.dateStr);
 
             return (
               <button
@@ -185,11 +202,16 @@ export function CalendarView({
               >
                 <div className="calendar-cell-top">
                   <span className="calendar-day-num">{cell.dayNumber}</span>
-                  {dayTodos.length > 0 && (
-                    <span className="calendar-day-count">
-                      {doneCount}/{dayTodos.length}
-                    </span>
-                  )}
+                  <span className="calendar-cell-indicators">
+                    {hasJournal && (
+                      <span className="calendar-journal-dot" title="已写当日日报" />
+                    )}
+                    {dayTodos.length > 0 && (
+                      <span className="calendar-day-count">
+                        {doneCount}/{dayTodos.length}
+                      </span>
+                    )}
+                  </span>
                 </div>
 
                 {dayTodos.length > 0 && (
@@ -222,7 +244,14 @@ export function CalendarView({
               <CalendarIcon size={16} />
               <h2>{selectedDate === todayStr ? `今天 · ${selectedDate}` : selectedDate}</h2>
             </div>
-            <span className="drawer-section-count">{selectedDayTodos.length} 项任务</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenDailyLog(selectedDate)}
+            >
+              <BookOpen size={13} />
+              <span>{dailyLogDates.has(selectedDate) ? '查看日报' : '写日报'}</span>
+            </button>
           </div>
 
           <form className="day-quick-form" onSubmit={handleQuickAdd}>

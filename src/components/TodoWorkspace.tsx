@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
+  BookOpen,
   CalendarDays,
   Check,
   CheckCheck,
@@ -29,11 +30,13 @@ import {
   createTodo,
   createTodoList,
   deleteComment,
+  deleteDailyLog,
   deleteSubtask,
   deleteTodo,
   deleteTodoList,
   fetchActivityLogs,
   fetchComments,
+  fetchDailyLogs,
   fetchListById,
   fetchPublicLists,
   fetchSubtasks,
@@ -43,10 +46,12 @@ import {
   toggleSubtask,
   updateTodo,
   updateTodoList,
+  upsertDailyLog,
 } from '../lib/todoService';
 import type {
   AppMode,
   AppUser,
+  DailyLog,
   FilterStatus,
   NewTodoInput,
   NewTodoListInput,
@@ -57,10 +62,12 @@ import type {
   TodoList,
   TodoSubtask,
   UpdateTodoInput,
+  UpsertDailyLogInput,
   WorkspaceTab,
 } from '../types/todo';
 import { AnalyticsView } from './AnalyticsView';
 import { CalendarView } from './CalendarView';
+import { DailyProgressView } from './DailyProgressView';
 import { ListModal } from './ListModal';
 import { PublicExploreView } from './PublicExploreView';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
@@ -94,6 +101,8 @@ export function TodoWorkspace({
   const [myTodos, setMyTodos] = useState<Todo[]>([]);
   const [publicLists, setPublicLists] = useState<TodoList[]>([]);
   const [activityLogs, setActivityLogs] = useState<TodoActivityLog[]>([]);
+  const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
+  const [journalTargetDate, setJournalTargetDate] = useState<string | null>(null);
 
   // Active list context (can be one of myLists OR an external public list)
   const [selectedListId, setSelectedListId] = useState<string | null>(
@@ -170,17 +179,19 @@ export function TodoWorkspace({
   const reloadCoreData = useCallback(async () => {
     setError(null);
     try {
-      const [lists, todos, logs, pubLists] = await Promise.all([
+      const [lists, todos, logs, pubLists, journals] = await Promise.all([
         fetchUserLists(mode, user),
         fetchUserTodos(mode, user.id),
         fetchActivityLogs(mode, user.id),
         fetchPublicLists(mode).catch(() => []),
+        fetchDailyLogs(mode, user).catch(() => []),
       ]);
 
       setMyLists(lists);
       setMyTodos(todos);
       setActivityLogs(logs);
       setPublicLists(pubLists);
+      setDailyLogs(journals);
       await hydrateTodoRelations(todos);
 
       // Handle deep-linked ?list=<id>
@@ -571,6 +582,35 @@ export function TodoWorkspace({
     });
   }
 
+  // Daily progress / daily report handlers
+  async function handleSaveDailyLog(input: UpsertDailyLogInput) {
+    setError(null);
+    try {
+      const saved = await upsertDailyLog(mode, user, input);
+      setDailyLogs((prev) => {
+        const filtered = prev.filter((item) => item.id !== saved.id && item.log_date !== saved.log_date);
+        return [saved, ...filtered].sort((a, b) => b.log_date.localeCompare(a.log_date));
+      });
+      void refreshActivity();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '保存日报失败';
+      setError(message);
+      throw err;
+    }
+  }
+
+  async function handleDeleteDailyLog(logId: string) {
+    setError(null);
+    await deleteDailyLog(mode, user.id, logId);
+    setDailyLogs((prev) => prev.filter((item) => item.id !== logId));
+  }
+
+  function handleOpenDailyLogDate(dateStr: string) {
+    setJournalTargetDate(dateStr);
+    setActiveTab('journal');
+    setSidebarOpen(false);
+  }
+
   // Current list stats & filtered rows
   const listStats = useMemo(() => {
     const total = activeListTodos.length;
@@ -706,6 +746,21 @@ export function TodoWorkspace({
             >
               <FolderKanban size={16} />
               <span>任务清单</span>
+            </button>
+
+            <button
+              id="nav-tab-journal"
+              type="button"
+              className={`sidebar-link ${activeTab === 'journal' ? 'is-active' : ''}`}
+              onClick={() => {
+                setJournalTargetDate(null);
+                setActiveTab('journal');
+                setSidebarOpen(false);
+              }}
+            >
+              <BookOpen size={16} />
+              <span>每日进展</span>
+              <span className="sidebar-count">{dailyLogs.length}</span>
             </button>
 
             <button
@@ -1098,14 +1153,28 @@ export function TodoWorkspace({
             </div>
           )}
 
+          {activeTab === 'journal' && (
+            <DailyProgressView
+              key={journalTargetDate ?? 'today'}
+              logs={dailyLogs}
+              todos={myTodos}
+              initialDate={journalTargetDate}
+              onSaveLog={handleSaveDailyLog}
+              onDeleteLog={handleDeleteDailyLog}
+              onNotify={(msg) => showToast(msg)}
+            />
+          )}
+
           {activeTab === 'calendar' && (
             <CalendarView
               todos={myTodos}
               lists={myLists}
+              dailyLogs={dailyLogs}
               defaultListId={activeList?.owner_id === user.id ? activeList.id : myLists[0]?.id ?? null}
               onSelectTodo={(todo) => setDetailTodoId(todo.id)}
               onToggleTodo={(todo) => void handleToggleTodo(todo)}
               onCreateTodo={handleCreateTodo}
+              onOpenDailyLog={handleOpenDailyLogDate}
             />
           )}
 
@@ -1114,6 +1183,7 @@ export function TodoWorkspace({
               todos={myTodos}
               lists={myLists}
               activityLogs={activityLogs}
+              dailyLogs={dailyLogs}
               onOpenList={handleSelectOwnedList}
             />
           )}

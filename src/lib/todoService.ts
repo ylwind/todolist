@@ -3,6 +3,7 @@ import type {
   ActivityAction,
   AppMode,
   AppUser,
+  DailyLog,
   NewTodoInput,
   NewTodoListInput,
   Todo,
@@ -12,6 +13,7 @@ import type {
   TodoSubtask,
   UpdateTodoInput,
   UpdateTodoListInput,
+  UpsertDailyLogInput,
 } from '../types/todo';
 import {
   demoStore,
@@ -717,4 +719,85 @@ export async function fetchActivityLogs(
     return [];
   }
   return (data ?? []) as TodoActivityLog[];
+}
+
+// ============================================================================
+// Daily Progress / Daily Reports (Markdown)
+// ============================================================================
+
+export async function fetchDailyLogs(mode: AppMode, user: AppUser): Promise<DailyLog[]> {
+  if (mode === 'demo') {
+    return demoStore.listDailyLogs(user);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('daily_logs')
+    .select('*')
+    .eq('user_id', user.id)
+    .order('log_date', { ascending: false })
+    .limit(365);
+
+  if (error) {
+    throw new Error(formatAuthError(error.message));
+  }
+  return (data ?? []) as DailyLog[];
+}
+
+export async function upsertDailyLog(
+  mode: AppMode,
+  user: AppUser,
+  input: UpsertDailyLogInput
+): Promise<DailyLog> {
+  if (mode === 'demo') {
+    return demoStore.upsertDailyLog(user, input);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('daily_logs')
+    .upsert(
+      {
+        user_id: user.id,
+        author_name: user.displayName,
+        log_date: input.log_date,
+        title: input.title.trim(),
+        content: input.content,
+        mood: input.mood,
+        visibility: input.visibility,
+      },
+      { onConflict: 'user_id,log_date' }
+    )
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  void logSupabaseActivity(user.id, null, 'progressed', 2);
+  return data as DailyLog;
+}
+
+export async function deleteDailyLog(
+  mode: AppMode,
+  userId: string,
+  logId: string
+): Promise<void> {
+  if (mode === 'demo') {
+    demoStore.deleteDailyLog(userId, logId);
+    return;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { error } = await client
+    .from('daily_logs')
+    .delete()
+    .eq('id', logId)
+    .eq('user_id', userId);
+
+  if (error) throw new Error(formatAuthError(error.message));
 }

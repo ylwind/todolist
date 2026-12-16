@@ -1,6 +1,7 @@
 import type {
   ActivityAction,
   AppUser,
+  DailyLog,
   NewTodoInput,
   NewTodoListInput,
   Todo,
@@ -11,6 +12,7 @@ import type {
   TodoSubtask,
   UpdateTodoInput,
   UpdateTodoListInput,
+  UpsertDailyLogInput,
 } from '../types/todo';
 
 const DEMO_USERS_KEY = 'clearlist_pro_demo_users';
@@ -20,6 +22,7 @@ const DEMO_TODOS_KEY = 'clearlist_pro_demo_todos';
 const DEMO_SUBTASKS_KEY = 'clearlist_pro_demo_subtasks';
 const DEMO_COMMENTS_KEY = 'clearlist_pro_demo_comments';
 const DEMO_LOGS_KEY = 'clearlist_pro_demo_logs';
+const DEMO_DAILY_LOGS_KEY = 'clearlist_pro_demo_daily_logs';
 
 interface StoredDemoUser {
   id: string;
@@ -758,4 +761,121 @@ export const demoStore = {
       (log) => log.user_id === userId
     );
   },
+
+  // Daily Progress / Daily Reports (Markdown)
+  listDailyLogs(user: AppUser): DailyLog[] {
+    const all = readJson<DailyLog[]>(DEMO_DAILY_LOGS_KEY, []);
+    const mine = all.filter((item) => item.user_id === user.id);
+    if (mine.length === 0) {
+      const todayStr = getDateOffset(0);
+      const yesterdayStr = getDateOffset(-1);
+      const seeded: DailyLog[] = [
+        {
+          id: createId(),
+          user_id: user.id,
+          author_name: user.displayName,
+          log_date: todayStr,
+          title: '完成 Clearlist Pro 升级与每日进展模块联调',
+          mood: 'focused',
+          visibility: 'private',
+          content: [
+            '## ✅ 今日核心进展',
+            '- [x] 完成公开 / 私有待办清单权限与 RLS 策略配置',
+            '- [x] 上线 **Git 风格贡献热力图** 与月历排期视图',
+            '- [ ] 在 Supabase SQL Editor 执行新版 `supabase/schema.sql`',
+            '',
+            '## 📊 关键指标',
+            '| 模块 | 状态 | 说明 |',
+            '| --- | --- | --- |',
+            '| 账号登录 & RLS | 已上线 | 邮箱注册登录与数据隔离 |',
+            '| 进度追踪 & 评论 | 已上线 | 子任务自动联动进度百分比 |',
+            '| 每日进展日报 | 开发中 | 支持 GFM Markdown 分屏预览 |',
+            '',
+            '## 💡 复盘与明日计划',
+            '> 保持每天花 3 分钟用日报复盘，结合热力图观察长期节奏。',
+            '',
+            '```ts',
+            '// 支持代码块高亮与一键复制 Markdown 发给团队',
+            'const streak = "持续推进，每天一点进展";',
+            '```',
+          ].join('\n'),
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: createId(),
+          user_id: user.id,
+          author_name: user.displayName,
+          log_date: yesterdayStr,
+          title: '搭建 Supabase 后端与 GitHub Pages 自动化部署',
+          mood: 'great',
+          visibility: 'public',
+          content: [
+            '## ✅ 已完成',
+            '- [x] 配置 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY` 仓库变量',
+            '- [x] 打通 GitHub Actions 自动构建部署至 GitHub Pages',
+            '',
+            '## 📌 明日待办',
+            '- 补充任务评论与子任务进度联动',
+            '- 验证多端 Realtime 实时同步效果',
+          ].join('\n'),
+          created_at: getIsoOffset(-1),
+          updated_at: getIsoOffset(-1),
+        },
+      ];
+      writeJson(DEMO_DAILY_LOGS_KEY, [...seeded, ...all]);
+      return seeded;
+    }
+
+    return mine.sort((a, b) => b.log_date.localeCompare(a.log_date));
+  },
+
+  upsertDailyLog(user: AppUser, input: UpsertDailyLogInput): DailyLog {
+    const all = readJson<DailyLog[]>(DEMO_DAILY_LOGS_KEY, []);
+    const now = new Date().toISOString();
+    const existing = all.find(
+      (item) => item.user_id === user.id && item.log_date === input.log_date
+    );
+
+    if (existing) {
+      const updated: DailyLog = {
+        ...existing,
+        title: input.title.trim(),
+        content: input.content,
+        mood: input.mood,
+        visibility: input.visibility,
+        updated_at: now,
+      };
+      writeJson(
+        DEMO_DAILY_LOGS_KEY,
+        all.map((item) => (item.id === existing.id ? updated : item))
+      );
+      return updated;
+    }
+
+    const created: DailyLog = {
+      id: createId(),
+      user_id: user.id,
+      author_name: user.displayName,
+      log_date: input.log_date,
+      title: input.title.trim(),
+      content: input.content,
+      mood: input.mood,
+      visibility: input.visibility,
+      created_at: now,
+      updated_at: now,
+    };
+    writeJson(DEMO_DAILY_LOGS_KEY, [created, ...all]);
+    appendDemoLog(user.id, null, 'progressed', 2);
+    return created;
+  },
+
+  deleteDailyLog(userId: string, logId: string): void {
+    const all = readJson<DailyLog[]>(DEMO_DAILY_LOGS_KEY, []);
+    writeJson(
+      DEMO_DAILY_LOGS_KEY,
+      all.filter((item) => !(item.id === logId && item.user_id === userId))
+    );
+  },
 };
+

@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Globe, Lock } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
-import type { Priority, Todo, TodoActivityLog, TodoList } from '../types/todo';
+import type { DailyLog, Priority, Todo, TodoActivityLog, TodoList } from '../types/todo';
 
 interface AnalyticsViewProps {
   todos: Todo[];
   lists: TodoList[];
   activityLogs: TodoActivityLog[];
+  dailyLogs: DailyLog[];
   onOpenList: (listId: string) => void;
 }
 
@@ -32,6 +33,7 @@ export function AnalyticsView({
   todos,
   lists,
   activityLogs,
+  dailyLogs,
   onOpenList,
 }: AnalyticsViewProps) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function AnalyticsView({
     return d;
   });
 
-  // Build daily activity score map combining activity logs + todo completed_at / created_at
+  // Build daily activity score map combining activity logs + todo completed_at / created_at + daily reports
   const { dailyCounts, heatmapColumns, monthLabels, currentStreak, longestStreak, totalActiveDays } =
     useMemo(() => {
       const counts = new Map<string, number>();
@@ -49,6 +51,11 @@ export function AnalyticsView({
       for (const log of activityLogs) {
         const key = log.activity_date.slice(0, 10);
         counts.set(key, (counts.get(key) ?? 0) + (log.weight || 1));
+      }
+
+      for (const daily of dailyLogs) {
+        const key = daily.log_date.slice(0, 10);
+        counts.set(key, (counts.get(key) ?? 0) + 2);
       }
 
       // Ensure completed todos without explicit logs still show up on the heatmap
@@ -145,7 +152,7 @@ export function AnalyticsView({
         longestStreak: maxStreak,
         totalActiveDays: activeDays,
       };
-    }, [activityLogs, todos, anchorDate]);
+    }, [activityLogs, dailyLogs, todos, anchorDate]);
 
   // Core statistics
   const metrics = useMemo(() => {
@@ -218,8 +225,10 @@ export function AnalyticsView({
         t.completed_at?.slice(0, 10) === selectedDay ||
         t.created_at.slice(0, 10) === selectedDay
     );
-    return { date: selectedDay, count, matchedTodos };
-  }, [selectedDay, dailyCounts, todos]);
+    const matchedJournal =
+      dailyLogs.find((d) => d.log_date.slice(0, 10) === selectedDay) ?? null;
+    return { date: selectedDay, count, matchedTodos, matchedJournal };
+  }, [selectedDay, dailyCounts, todos, dailyLogs]);
 
   const listSummaries = useMemo(() => {
     return lists.map((list) => {
@@ -357,6 +366,12 @@ export function AnalyticsView({
             <div>
               <strong>{selectedDayInfo.date}</strong> · 当日活跃指数{' '}
               <strong>{selectedDayInfo.count}</strong>
+              {selectedDayInfo.matchedJournal && (
+                <span className="inspector-sub">
+                  {' '}
+                  · 已写日报《{selectedDayInfo.matchedJournal.title || '每日进展'}》
+                </span>
+              )}
               {selectedDayInfo.matchedTodos.length > 0 && (
                 <span className="inspector-sub">
                   （涉及 {selectedDayInfo.matchedTodos.length} 条任务：

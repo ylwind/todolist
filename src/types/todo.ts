@@ -6,7 +6,30 @@ export type FilterStatus = 'all' | 'todo' | 'in_progress' | 'done';
 
 export type ListVisibility = 'private' | 'public';
 
-export type WorkspaceTab = 'tasks' | 'calendar' | 'analytics' | 'explore';
+export type WorkspaceTab = 'tasks' | 'journal' | 'calendar' | 'analytics' | 'explore';
+
+export type DailyMood = 'great' | 'focused' | 'normal' | 'tired';
+
+export interface DailyLog {
+  id: string;
+  user_id: string;
+  author_name: string;
+  log_date: string;
+  title: string;
+  content: string;
+  mood: DailyMood;
+  visibility: ListVisibility;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertDailyLogInput {
+  log_date: string;
+  title: string;
+  content: string;
+  mood: DailyMood;
+  visibility: ListVisibility;
+}
 
 export interface TodoList {
   id: string;
