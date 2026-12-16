@@ -1,37 +1,108 @@
 export type Priority = 'low' | 'medium' | 'high';
 
-export type FilterStatus = 'all' | 'active' | 'completed';
+export type TodoStatus = 'todo' | 'in_progress' | 'done';
+
+export type FilterStatus = 'all' | 'todo' | 'in_progress' | 'done';
+
+export type ListVisibility = 'private' | 'public';
+
+export type WorkspaceTab = 'tasks' | 'calendar' | 'analytics' | 'explore';
+
+export interface TodoList {
+  id: string;
+  owner_id: string;
+  owner_name: string;
+  title: string;
+  description: string;
+  visibility: ListVisibility;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewTodoListInput {
+  title: string;
+  description?: string;
+  visibility: ListVisibility;
+}
+
+export interface UpdateTodoListInput {
+  title?: string;
+  description?: string;
+  visibility?: ListVisibility;
+}
 
 export interface Todo {
   id: string;
   user_id: string;
+  list_id: string | null;
   title: string;
   notes: string;
   completed: boolean;
+  status: TodoStatus;
+  progress: number;
   priority: Priority;
   due_date: string | null;
+  completed_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface NewTodoInput {
+  list_id: string | null;
   title: string;
   notes?: string;
   priority?: Priority;
   due_date?: string | null;
+  progress?: number;
 }
 
 export interface UpdateTodoInput {
+  list_id?: string | null;
   title?: string;
   notes?: string;
   completed?: boolean;
+  status?: TodoStatus;
+  progress?: number;
   priority?: Priority;
   due_date?: string | null;
+  completed_at?: string | null;
+}
+
+export interface TodoSubtask {
+  id: string;
+  todo_id: string;
+  user_id: string;
+  title: string;
+  completed: boolean;
+  position: number;
+  created_at: string;
+}
+
+export interface TodoComment {
+  id: string;
+  todo_id: string;
+  user_id: string;
+  author_name: string;
+  content: string;
+  created_at: string;
+}
+
+export type ActivityAction = 'created' | 'progressed' | 'completed' | 'commented';
+
+export interface TodoActivityLog {
+  id: string;
+  user_id: string;
+  todo_id: string | null;
+  action: ActivityAction;
+  weight: number;
+  activity_date: string;
+  created_at: string;
 }
 
 export interface AppUser {
   id: string;
   email: string;
+  displayName: string;
   createdAt?: string;
 }
 

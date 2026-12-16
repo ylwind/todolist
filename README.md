@@ -1,66 +1,31 @@
-# Clearlist · Supabase 待办清单
+# Clearlist Pro · Supabase 多清单协作与效率追踪
 
-基于 **React + TypeScript + Vite + Supabase** 构建的云端待办清单应用，内置用户登录/注册、行级安全数据隔离（RLS）与多端实时同步。
+基于 **React + TypeScript + Vite + Supabase** 构建的全功能云端待办工作台，支持账号登录、公开/私有清单权限隔离、进度追踪与子任务联动、任务评论讨论、交互式日历排期以及 Git 风格活动热力图统计。
 
 ## 核心功能
 
 - **用户认证（Supabase Auth）**：支持邮箱密码注册、登录、会话持久化与退出登录。
-- **数据安全隔离（PostgreSQL RLS）**：每个用户仅可查询、创建、编辑、删除自己的待办事项。
-- **实时同步（Supabase Realtime）**：同一账号在多标签页或多设备打开时，任务变动自动实时同步。
-- **完整任务管理**：支持优先级（高/中/低）、截止日期与逾期提示、备注、双击行内编辑、状态/优先级筛选、关键词搜索、一键清理已完成与删除撤销。
-- **零配置本地演示模式**：在填入 Supabase 密钥前，可一键进入本地演示模式体验完整交互。
+- **公开 / 私有待办清单（RLS 权限隔离）**：
+  - 支持创建多个清单，随时一键切换 **私有（仅自己可见）** 或 **公开（支持 `?list=<id>` 链接分享与公开广场浏览）**。
+  - 公开清单支持任何用户查看任务进度，登录用户可直接在任务下发表评论；清单作者拥有完整编辑与评论管理权限。
+- **细粒度进度追踪与子任务**：
+  - 每条任务支持 `0%–100%` 进度滑块、快捷节点（0/25/50/75/100%）与状态流转（待开始 / 进行中 / 已完成）。
+  - 支持拆分子任务里程碑，勾选子任务自动联动更新主任务完成进度。
+- **任务评论系统**：在任务详情侧边抽屉内记录执行日志或进行公开讨论，支持作者徽章、评论计数与权限删除。
+- **日历排期视图**：按月展示每日截止任务，点击任意日期即可查看当天任务并快速新建该日排期。
+- **统计面板与 Git 风格热力图**：
+  - 26 周 Git 风格贡献热力图（5 阶森林绿配色、连续打卡 Streak、最长连击、点击查看当日详情）。
+  - 近 14 天每日活跃趋势、状态与优先级分布、各清单平均进度一览。
 
-## 快速开始（3 步接入 Supabase）
+## 数据库初始化 / 平滑升级
 
-### 1. 初始化数据库表与安全策略
+在 Supabase Dashboard 的 **SQL Editor** 中粘贴并运行 [`supabase/schema.sql`](./supabase/schema.sql)（脚本完全幂等，支持全新建表及从旧版 `todos` 表平滑升级）。
 
-登录 [Supabase Dashboard](https://supabase.com/dashboard)，打开项目左侧的 **SQL Editor**，将 [`supabase/schema.sql`](./supabase/schema.sql) 的全部内容粘贴并点击 **Run** 执行。
-
-> 提示：如果希望注册后无需验证邮箱即可直接登录，可在 Supabase Dashboard -> **Authentication -> Providers -> Email** 中关闭 **Confirm email**。
-
-### 2. 配置环境变量
-
-复制环境变量模板并填入你的 Project URL 与 Anon Public Key（位于 Supabase Dashboard -> **Project Settings -> API**）：
+## 本地开发
 
 ```bash
 cp .env.example .env
-```
-
-编辑 `.env`：
-
-```env
-VITE_SUPABASE_URL=https://your-project-id.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-public-key
-```
-
-> 也可以不创建 `.env`，直接启动应用后点击页面右上角的 **配置 Supabase** 按钮在浏览器中输入密钥。
-
-### 3. 安装依赖并启动
-
-```bash
+# 填入 VITE_SUPABASE_URL 与 VITE_SUPABASE_ANON_KEY
 npm install
 npm run dev
-```
-
-## 项目结构
-
-```text
-├── supabase/
-│   └── schema.sql              # 数据库表结构、触发器、RLS 策略与 Realtime 配置
-├── src/
-│   ├── components/
-│   │   ├── AuthView.tsx        # 登录 / 注册界面
-│   │   ├── TodoWorkspace.tsx   # 主工作区（列表、筛选、实时同步）
-│   │   ├── TodoComposer.tsx    # 新建待办输入栏
-│   │   ├── TodoItem.tsx        # 单个任务行与行内编辑
-│   │   └── SupabaseConfigModal.tsx
-│   ├── lib/
-│   │   ├── supabase.ts         # Supabase 客户端初始化与配置管理
-│   │   ├── todoService.ts      # Auth 与 CRUD 服务封装
-│   │   └── demoStore.ts        # 本地演示存储
-│   ├── types/todo.ts
-│   ├── App.tsx
-│   └── index.css
-├── .env.example
-└── package.json
 ```

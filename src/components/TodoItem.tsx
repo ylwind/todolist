@@ -1,12 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { Calendar, Check, Pencil, Trash2 } from 'lucide-react';
+import { Calendar, Check, ListChecks, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import type { Priority, Todo, UpdateTodoInput } from '../types/todo';
 
 interface TodoItemProps {
   todo: Todo;
+  isOwner: boolean;
+  subtaskCount: number;
+  completedSubtaskCount: number;
+  commentCount: number;
   onToggle: (todo: Todo) => void;
   onUpdate: (id: string, patch: UpdateTodoInput) => Promise<void>;
   onDelete: (todo: Todo) => void;
+  onOpenDetail: (todo: Todo) => void;
 }
 
 const PRIORITY_LABELS: Record<Priority, string> = {
@@ -33,7 +38,17 @@ function getDueBadge(dueDate: string | null, completed: boolean) {
   return { label: dueDate.slice(5), className: 'due-normal' };
 }
 
-export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) {
+export function TodoItem({
+  todo,
+  isOwner,
+  subtaskCount,
+  completedSubtaskCount,
+  commentCount,
+  onToggle,
+  onUpdate,
+  onDelete,
+  onOpenDetail,
+}: TodoItemProps) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(todo.title);
   const [notes, setNotes] = useState(todo.notes);
@@ -44,6 +59,7 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
   const dueBadge = getDueBadge(todo.due_date, todo.completed);
 
   function startEditing() {
+    if (!isOwner) return;
     setTitle(todo.title);
     setNotes(todo.notes);
     setPriority(todo.priority);
@@ -142,6 +158,7 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
       <button
         type="button"
         className={`todo-checkbox ${todo.completed ? 'is-checked' : ''}`}
+        disabled={!isOwner}
         onClick={() => onToggle(todo)}
         aria-label={todo.completed ? `标记“${todo.title}”为未完成` : `标记“${todo.title}”为已完成`}
         aria-pressed={todo.completed}
@@ -149,11 +166,27 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
         {todo.completed && <Check size={13} strokeWidth={3} />}
       </button>
 
-      <div className="todo-body" onDoubleClick={startEditing}>
+      <div className="todo-body" onClick={() => onOpenDetail(todo)}>
         <div className="todo-title-line">
           <span className="todo-title">{todo.title}</span>
+          {todo.status === 'in_progress' && (
+            <span className="inline-status-pill">进行中</span>
+          )}
         </div>
+
         {todo.notes && <p className="todo-notes">{todo.notes}</p>}
+
+        {/* Inline Progress Bar */}
+        <div className="todo-progress-row">
+          <div className="todo-mini-track" aria-hidden="true">
+            <div
+              className="todo-mini-fill"
+              style={{ width: `${todo.progress}%` }}
+            />
+          </div>
+          <span className="todo-mini-pct">{todo.progress}%</span>
+        </div>
+
         <div className="todo-meta">
           <span className={`meta-tag priority-${todo.priority}`}>
             <span className={`priority-dot ${todo.priority}`} aria-hidden="true" />
@@ -165,26 +198,48 @@ export function TodoItem({ todo, onToggle, onUpdate, onDelete }: TodoItemProps) 
               {dueBadge.label}
             </span>
           )}
+          {subtaskCount > 0 && (
+            <span className="meta-tag due-normal">
+              <ListChecks size={11} />
+              {completedSubtaskCount}/{subtaskCount}
+            </span>
+          )}
+          <span className="meta-tag due-normal">
+            <MessageSquare size={11} />
+            {commentCount}
+          </span>
         </div>
       </div>
 
       <div className="todo-actions">
         <button
           type="button"
-          className="btn btn-ghost btn-icon"
-          onClick={startEditing}
-          aria-label={`编辑“${todo.title}”`}
+          className="btn btn-ghost btn-sm"
+          onClick={() => onOpenDetail(todo)}
+          aria-label={`查看“${todo.title}”详情与评论`}
         >
-          <Pencil size={15} />
+          详情
         </button>
-        <button
-          type="button"
-          className="btn btn-danger-ghost btn-icon"
-          onClick={() => onDelete(todo)}
-          aria-label={`删除“${todo.title}”`}
-        >
-          <Trash2 size={15} />
-        </button>
+        {isOwner && (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={startEditing}
+              aria-label={`编辑“${todo.title}”`}
+            >
+              <Pencil size={15} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-ghost btn-icon"
+              onClick={() => onDelete(todo)}
+              aria-label={`删除“${todo.title}”`}
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
       </div>
     </li>
   );

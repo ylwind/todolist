@@ -107,6 +107,14 @@ export function App() {
     }
   }
 
+  const [initialSharedListId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('list');
+    } catch {
+      return null;
+    }
+  });
+
   if (bootstrapping) {
     return (
       <div className="loading-screen">
@@ -124,6 +132,7 @@ export function App() {
           user={user}
           mode={mode}
           theme={theme}
+          initialSharedListId={initialSharedListId}
           onToggleTheme={handleToggleTheme}
           onOpenConfig={() => setConfigOpen(true)}
           onSignOut={() => void handleSignOut()}

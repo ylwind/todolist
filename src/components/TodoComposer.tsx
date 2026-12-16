@@ -3,7 +3,9 @@ import { Calendar, Plus } from 'lucide-react';
 import type { NewTodoInput, Priority } from '../types/todo';
 
 interface TodoComposerProps {
-  inputRef: RefObject<HTMLInputElement | null>;
+  listId: string | null;
+  defaultDueDate?: string;
+  inputRef?: RefObject<HTMLInputElement | null>;
   submitting: boolean;
   onCreate: (input: NewTodoInput) => Promise<void>;
 }
@@ -14,11 +16,17 @@ const PRIORITIES: { value: Priority; label: string }[] = [
   { value: 'high', label: '高' },
 ];
 
-export function TodoComposer({ inputRef, submitting, onCreate }: TodoComposerProps) {
+export function TodoComposer({
+  listId,
+  defaultDueDate = '',
+  inputRef,
+  submitting,
+  onCreate,
+}: TodoComposerProps) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
-  const [dueDate, setDueDate] = useState('');
+  const [dueDate, setDueDate] = useState(defaultDueDate);
   const [expanded, setExpanded] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
@@ -27,18 +35,19 @@ export function TodoComposer({ inputRef, submitting, onCreate }: TodoComposerPro
     if (!trimmed || submitting) return;
 
     await onCreate({
+      list_id: listId,
       title: trimmed,
       notes: notes.trim(),
       priority,
-      due_date: dueDate || null,
+      due_date: dueDate || defaultDueDate || null,
     });
 
     setTitle('');
     setNotes('');
     setPriority('medium');
-    setDueDate('');
+    setDueDate(defaultDueDate);
     setExpanded(false);
-    inputRef.current?.focus();
+    inputRef?.current?.focus();
   }
 
   return (
@@ -99,7 +108,7 @@ export function TodoComposer({ inputRef, submitting, onCreate }: TodoComposerPro
                 <input
                   id="new-todo-due-date"
                   type="date"
-                  value={dueDate}
+                  value={dueDate || defaultDueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                 />
               </label>

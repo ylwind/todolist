@@ -1,13 +1,33 @@
 import type { User } from '@supabase/supabase-js';
-import type { AppMode, AppUser, NewTodoInput, Todo, UpdateTodoInput } from '../types/todo';
-import { demoStore } from './demoStore';
+import type {
+  ActivityAction,
+  AppMode,
+  AppUser,
+  NewTodoInput,
+  NewTodoListInput,
+  Todo,
+  TodoActivityLog,
+  TodoComment,
+  TodoList,
+  TodoSubtask,
+  UpdateTodoInput,
+  UpdateTodoListInput,
+} from '../types/todo';
+import {
+  demoStore,
+  deriveDisplayName,
+  formatDateISO,
+  normalizeTodoProgress,
+} from './demoStore';
 import { getSupabaseClient } from './supabase';
 
 export function mapSupabaseUser(user: User | null): AppUser | null {
   if (!user) return null;
+  const email = user.email ?? 'user@supabase';
   return {
     id: user.id,
-    email: user.email ?? '未命名用户',
+    email,
+    displayName: deriveDisplayName(email),
     createdAt: user.created_at,
   };
 }
@@ -32,8 +52,12 @@ export function formatAuthError(message: string): string {
   if (lower.includes('failed to fetch') || lower.includes('network')) {
     return '无法连接到 Supabase，请检查 Project URL 与网络连接';
   }
-  if (lower.includes('relation "public.todos" does not exist') || lower.includes('could not find the table')) {
-    return '数据库尚未初始化，请先在 Supabase SQL Editor 中运行 supabase/schema.sql';
+  if (
+    lower.includes('does not exist') ||
+    lower.includes('could not find the table') ||
+    lower.includes('schema cache')
+  ) {
+    return '数据库表尚未升级，请在 Supabase SQL Editor 中运行最新版 supabase/schema.sql';
   }
   return message;
 }
@@ -120,26 +144,259 @@ export async function signOutUser(mode: AppMode): Promise<void> {
   }
 }
 
-export async function fetchTodos(mode: AppMode, userId: string): Promise<Todo[]> {
+// ============================================================================
+// Todo Lists (Public & Private)
+// ============================================================================
+
+export async function fetchUserLists(mode: AppMode, user: AppUser): Promise<TodoList[]> {
   if (mode === 'demo') {
-    return demoStore.listTodos(userId);
+    const existing = demoStore.listUserLists(user.id);
+    if (existing.length > 0) return existing;
+    const created = demoStore.createList(user, {
+      title: '个人待办',
+      description: '默认私有清单',
+      visibility: 'private',
+    });
+    return [created];
   }
 
   const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase 尚未配置');
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_lists')
+    .select('*')
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: true });
+
+  if (error) throw new Error(formatAuthError(error.message));
+
+  const lists = (data ?? []) as TodoList[];
+  if (lists.length > 0) {
+    // Attach any legacy todos without list_id to the user's first list
+    await client
+      .from('todos')
+      .update({ list_id: lists[0].id })
+      .eq('user_id', user.id)
+      .is('list_id', null);
+    return lists;
   }
+
+  // Bootstrap a default private list for new users
+  const defaultList = await createTodoList(mode, user, {
+    title: '个人待办',
+    description: '默认私有清单，仅自己可见',
+    visibility: 'private',
+  });
+
+  await client
+    .from('todos')
+    .update({ list_id: defaultList.id })
+    .eq('user_id', user.id)
+    .is('list_id', null);
+
+  return [defaultList];
+}
+
+export async function fetchPublicLists(mode: AppMode): Promise<TodoList[]> {
+  if (mode === 'demo') {
+    return demoStore.listPublicLists();
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_lists')
+    .select('*')
+    .eq('visibility', 'public')
+    .order('updated_at', { ascending: false })
+    .limit(50);
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return (data ?? []) as TodoList[];
+}
+
+export async function fetchListById(mode: AppMode, listId: string): Promise<TodoList | null> {
+  if (mode === 'demo') {
+    return demoStore.getListById(listId);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const { data, error } = await client
+    .from('todo_lists')
+    .select('*')
+    .eq('id', listId)
+    .maybeSingle();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return (data as TodoList | null) ?? null;
+}
+
+export async function createTodoList(
+  mode: AppMode,
+  user: AppUser,
+  input: NewTodoListInput
+): Promise<TodoList> {
+  if (mode === 'demo') {
+    return demoStore.createList(user, input);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_lists')
+    .insert({
+      owner_id: user.id,
+      owner_name: user.displayName,
+      title: input.title.trim(),
+      description: (input.description ?? '').trim(),
+      visibility: input.visibility,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return data as TodoList;
+}
+
+export async function updateTodoList(
+  mode: AppMode,
+  userId: string,
+  listId: string,
+  patch: UpdateTodoListInput
+): Promise<TodoList> {
+  if (mode === 'demo') {
+    return demoStore.updateList(userId, listId, patch);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const payload: UpdateTodoListInput = {};
+  if (patch.title !== undefined) payload.title = patch.title.trim();
+  if (patch.description !== undefined) payload.description = patch.description.trim();
+  if (patch.visibility !== undefined) payload.visibility = patch.visibility;
+
+  const { data, error } = await client
+    .from('todo_lists')
+    .update(payload)
+    .eq('id', listId)
+    .eq('owner_id', userId)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return data as TodoList;
+}
+
+export async function deleteTodoList(
+  mode: AppMode,
+  userId: string,
+  listId: string
+): Promise<void> {
+  if (mode === 'demo') {
+    demoStore.deleteList(userId, listId);
+    return;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { error } = await client
+    .from('todo_lists')
+    .delete()
+    .eq('id', listId)
+    .eq('owner_id', userId);
+
+  if (error) throw new Error(formatAuthError(error.message));
+}
+
+// ============================================================================
+// Todos
+// ============================================================================
+
+function normalizeTodoRow(row: Partial<Todo> & { id: string; user_id: string; title: string }): Todo {
+  const completed = Boolean(row.completed);
+  const progress =
+    typeof row.progress === 'number' ? row.progress : completed ? 100 : 0;
+  const status =
+    row.status ?? (completed || progress === 100 ? 'done' : progress > 0 ? 'in_progress' : 'todo');
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    list_id: row.list_id ?? null,
+    title: row.title,
+    notes: row.notes ?? '',
+    completed,
+    status,
+    progress,
+    priority: row.priority ?? 'medium',
+    due_date: row.due_date ?? null,
+    completed_at: row.completed_at ?? (completed ? row.updated_at ?? row.created_at ?? null : null),
+    created_at: row.created_at ?? new Date().toISOString(),
+    updated_at: row.updated_at ?? new Date().toISOString(),
+  };
+}
+
+export async function fetchUserTodos(mode: AppMode, userId: string): Promise<Todo[]> {
+  if (mode === 'demo') {
+    return demoStore.listTodosByUser(userId);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
 
   const { data, error } = await client
     .from('todos')
     .select('*')
+    .eq('user_id', userId)
     .order('created_at', { ascending: false });
 
-  if (error) {
-    throw new Error(formatAuthError(error.message));
+  if (error) throw new Error(formatAuthError(error.message));
+  return ((data ?? []) as Todo[]).map(normalizeTodoRow);
+}
+
+export async function fetchTodosByList(mode: AppMode, listId: string): Promise<Todo[]> {
+  if (mode === 'demo') {
+    return demoStore.listTodosByList(listId);
   }
 
-  return (data ?? []) as Todo[];
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todos')
+    .select('*')
+    .eq('list_id', listId)
+    .order('created_at', { ascending: false });
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return ((data ?? []) as Todo[]).map(normalizeTodoRow);
+}
+
+async function logSupabaseActivity(
+  userId: string,
+  todoId: string | null,
+  action: ActivityAction,
+  weight = 1
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.from('todo_activity_logs').insert({
+      user_id: userId,
+      todo_id: todoId,
+      action,
+      weight,
+      activity_date: formatDateISO(new Date()),
+    });
+  } catch {
+    // Non-blocking activity log write
+  }
 }
 
 export async function createTodo(
@@ -152,48 +409,55 @@ export async function createTodo(
   }
 
   const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase 尚未配置');
-  }
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const initialProgress = Math.max(0, Math.min(100, Math.round(input.progress ?? 0)));
+  const isDone = initialProgress === 100;
 
   const { data, error } = await client
     .from('todos')
     .insert({
       user_id: userId,
+      list_id: input.list_id,
       title: input.title.trim(),
       notes: (input.notes ?? '').trim(),
+      completed: isDone,
+      status: isDone ? 'done' : initialProgress > 0 ? 'in_progress' : 'todo',
+      progress: initialProgress,
       priority: input.priority ?? 'medium',
       due_date: input.due_date || null,
+      completed_at: isDone ? new Date().toISOString() : null,
     })
     .select('*')
     .single();
 
-  if (error) {
-    throw new Error(formatAuthError(error.message));
-  }
-
-  return data as Todo;
+  if (error) throw new Error(formatAuthError(error.message));
+  const created = normalizeTodoRow(data as Todo);
+  void logSupabaseActivity(userId, created.id, 'created', 1);
+  return created;
 }
 
 export async function updateTodo(
   mode: AppMode,
   userId: string,
   id: string,
-  patch: UpdateTodoInput
+  patch: UpdateTodoInput,
+  previous?: Todo
 ): Promise<Todo> {
   if (mode === 'demo') {
     return demoStore.updateTodo(userId, id, patch);
   }
 
   const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase 尚未配置');
-  }
+  if (!client) throw new Error('Supabase 尚未配置');
 
-  const payload: UpdateTodoInput = {};
+  const normalized = normalizeTodoProgress(patch, previous);
+  const payload: Record<string, unknown> = {
+    ...normalized,
+  };
+  if (patch.list_id !== undefined) payload.list_id = patch.list_id;
   if (patch.title !== undefined) payload.title = patch.title.trim();
   if (patch.notes !== undefined) payload.notes = patch.notes.trim();
-  if (patch.completed !== undefined) payload.completed = patch.completed;
   if (patch.priority !== undefined) payload.priority = patch.priority;
   if (patch.due_date !== undefined) payload.due_date = patch.due_date || null;
 
@@ -205,11 +469,16 @@ export async function updateTodo(
     .select('*')
     .single();
 
-  if (error) {
-    throw new Error(formatAuthError(error.message));
+  if (error) throw new Error(formatAuthError(error.message));
+  const updated = normalizeTodoRow(data as Todo);
+
+  if (!previous?.completed && updated.completed) {
+    void logSupabaseActivity(userId, id, 'completed', 2);
+  } else if (previous && updated.progress > previous.progress) {
+    void logSupabaseActivity(userId, id, 'progressed', 1);
   }
 
-  return data as Todo;
+  return updated;
 }
 
 export async function deleteTodo(mode: AppMode, userId: string, id: string): Promise<void> {
@@ -219,9 +488,7 @@ export async function deleteTodo(mode: AppMode, userId: string, id: string): Pro
   }
 
   const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase 尚未配置');
-  }
+  if (!client) throw new Error('Supabase 尚未配置');
 
   const { error } = await client
     .from('todos')
@@ -229,29 +496,225 @@ export async function deleteTodo(mode: AppMode, userId: string, id: string): Pro
     .eq('id', id)
     .eq('user_id', userId);
 
-  if (error) {
-    throw new Error(formatAuthError(error.message));
-  }
+  if (error) throw new Error(formatAuthError(error.message));
 }
 
-export async function clearCompletedTodos(mode: AppMode, userId: string): Promise<void> {
+export async function clearCompletedTodos(
+  mode: AppMode,
+  userId: string,
+  listId?: string | null
+): Promise<void> {
   if (mode === 'demo') {
-    demoStore.clearCompleted(userId);
+    demoStore.clearCompleted(userId, listId);
     return;
   }
 
   const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase 尚未配置');
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  let query = client.from('todos').delete().eq('user_id', userId).eq('completed', true);
+  if (listId) {
+    query = query.eq('list_id', listId);
   }
+  const { error } = await query;
+  if (error) throw new Error(formatAuthError(error.message));
+}
+
+// ============================================================================
+// Subtasks
+// ============================================================================
+
+export async function fetchSubtasks(mode: AppMode, todoIds: string[]): Promise<TodoSubtask[]> {
+  if (todoIds.length === 0) return [];
+  if (mode === 'demo') {
+    return demoStore.listSubtasks(todoIds);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_subtasks')
+    .select('*')
+    .in('todo_id', todoIds)
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true });
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return (data ?? []) as TodoSubtask[];
+}
+
+export async function createSubtask(
+  mode: AppMode,
+  userId: string,
+  todoId: string,
+  title: string,
+  position: number
+): Promise<TodoSubtask> {
+  if (mode === 'demo') {
+    return demoStore.createSubtask(userId, todoId, title);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_subtasks')
+    .insert({
+      todo_id: todoId,
+      user_id: userId,
+      title: title.trim(),
+      completed: false,
+      position,
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return data as TodoSubtask;
+}
+
+export async function toggleSubtask(
+  mode: AppMode,
+  userId: string,
+  subtaskId: string,
+  completed: boolean
+): Promise<TodoSubtask> {
+  if (mode === 'demo') {
+    return demoStore.toggleSubtask(userId, subtaskId, completed);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_subtasks')
+    .update({ completed })
+    .eq('id', subtaskId)
+    .eq('user_id', userId)
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return data as TodoSubtask;
+}
+
+export async function deleteSubtask(
+  mode: AppMode,
+  userId: string,
+  subtaskId: string
+): Promise<void> {
+  if (mode === 'demo') {
+    demoStore.deleteSubtask(userId, subtaskId);
+    return;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
 
   const { error } = await client
-    .from('todos')
+    .from('todo_subtasks')
     .delete()
+    .eq('id', subtaskId)
+    .eq('user_id', userId);
+
+  if (error) throw new Error(formatAuthError(error.message));
+}
+
+// ============================================================================
+// Comments
+// ============================================================================
+
+export async function fetchComments(mode: AppMode, todoIds: string[]): Promise<TodoComment[]> {
+  if (todoIds.length === 0) return [];
+  if (mode === 'demo') {
+    return demoStore.listComments(todoIds);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_comments')
+    .select('*')
+    .in('todo_id', todoIds)
+    .order('created_at', { ascending: true });
+
+  if (error) throw new Error(formatAuthError(error.message));
+  return (data ?? []) as TodoComment[];
+}
+
+export async function createComment(
+  mode: AppMode,
+  user: AppUser,
+  todoId: string,
+  content: string
+): Promise<TodoComment> {
+  if (mode === 'demo') {
+    return demoStore.createComment(user, todoId, content);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { data, error } = await client
+    .from('todo_comments')
+    .insert({
+      todo_id: todoId,
+      user_id: user.id,
+      author_name: user.displayName,
+      content: content.trim(),
+    })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(formatAuthError(error.message));
+  void logSupabaseActivity(user.id, todoId, 'commented', 1);
+  return data as TodoComment;
+}
+
+export async function deleteComment(mode: AppMode, commentId: string): Promise<void> {
+  if (mode === 'demo') {
+    demoStore.deleteComment(commentId);
+    return;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const { error } = await client.from('todo_comments').delete().eq('id', commentId);
+  if (error) throw new Error(formatAuthError(error.message));
+}
+
+// ============================================================================
+// Activity Logs (Git-style Heatmap)
+// ============================================================================
+
+export async function fetchActivityLogs(
+  mode: AppMode,
+  userId: string
+): Promise<TodoActivityLog[]> {
+  if (mode === 'demo') {
+    return demoStore.listActivityLogs(userId);
+  }
+
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase 尚未配置');
+
+  const since = new Date();
+  since.setDate(since.getDate() - 210);
+
+  const { data, error } = await client
+    .from('todo_activity_logs')
+    .select('*')
     .eq('user_id', userId)
-    .eq('completed', true);
+    .gte('activity_date', formatDateISO(since))
+    .order('created_at', { ascending: false })
+    .limit(2000);
 
   if (error) {
-    throw new Error(formatAuthError(error.message));
+    // Gracefully fallback if table hasn't been migrated yet
+    return [];
   }
+  return (data ?? []) as TodoActivityLog[];
 }
