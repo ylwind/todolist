@@ -693,7 +693,6 @@ export function TodoWorkspace({
             <TodayFocusView
               todos={myTodos}
               lists={myLists}
-              dailyLogs={dailyLogs}
               selectedListId={selectedListId}
               onSelectListId={setSelectedListId}
               subtasksByTodo={subtasksByTodo}
@@ -703,7 +702,6 @@ export function TodoWorkspace({
               onDeleteTodo={(item) => void handleDeleteTodo(item)}
               onOpenDetail={(item) => setDetailTodoId(item.id)}
               onRescheduleOverdueToToday={handleRescheduleOverdueToToday}
-              onOpenTodayJournal={handleOpenDailyLogDate}
             />
           )
         )}
@@ -735,15 +733,27 @@ export function TodoWorkspace({
 
         {/* Tab 3: 每日进展 */}
         {activeTab === 'journal' && (
-          <DailyProgressView
-            key={journalTargetDate ?? 'today'}
-            logs={dailyLogs}
-            todos={myTodos}
-            initialDate={journalTargetDate}
-            onSaveLog={handleSaveDailyLog}
-            onDeleteLog={handleDeleteDailyLog}
-            onNotify={(msg) => showToast(msg)}
-          />
+          loading ? (
+            <div className="journal-page">
+              <div className="panel-card skeleton-list" aria-busy="true">
+                {[1, 2, 3].map((idx) => (
+                  <div key={idx} className="skeleton-row">
+                    <div className="skeleton-line" style={{ maxWidth: `${80 - idx * 14}%` }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <DailyProgressView
+              key={journalTargetDate ?? 'today'}
+              logs={dailyLogs}
+              todos={myTodos}
+              initialDate={journalTargetDate}
+              onSaveLog={handleSaveDailyLog}
+              onDeleteLog={handleDeleteDailyLog}
+              onNotify={(msg) => showToast(msg)}
+            />
+          )
         )}
 
         {/* Tab 4: 统计 (List Filter + Mini-Calendar + Adaptive Heatmap + Day Todos + Stats Modal) */}

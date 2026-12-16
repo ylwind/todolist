@@ -9,6 +9,7 @@ import { mapSupabaseUser, signOutUser } from './lib/todoService';
 import type { AppMode, AppUser, SupabaseConfig } from './types/todo';
 
 const THEME_STORAGE_KEY = 'clearlist_theme';
+const ALLOW_DEMO = import.meta.env.DEV;
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
@@ -25,10 +26,10 @@ export function App() {
     getSupabaseConfig()
   );
   const [mode, setMode] = useState<AppMode>(() =>
-    getSupabaseConfig() ? 'supabase' : 'demo'
+    !ALLOW_DEMO || getSupabaseConfig() ? 'supabase' : 'demo'
   );
   const [user, setUser] = useState<AppUser | null>(() =>
-    getSupabaseConfig() ? null : demoStore.getSession()
+    ALLOW_DEMO && !getSupabaseConfig() ? demoStore.getSession() : null
   );
   const [bootstrapping, setBootstrapping] = useState<boolean>(() =>
     Boolean(getSupabaseConfig())
@@ -77,6 +78,7 @@ export function App() {
   }
 
   function handleQuickDemo() {
+    if (!ALLOW_DEMO) return;
     const demoUser = demoStore.signInQuickDemo();
     setMode('demo');
     setUser(demoUser);
@@ -86,7 +88,7 @@ export function App() {
   async function handleSignOut() {
     await signOutUser(mode);
     setUser(null);
-    if (supabaseConfig) {
+    if (supabaseConfig || !ALLOW_DEMO) {
       setMode('supabase');
     }
   }
@@ -103,7 +105,7 @@ export function App() {
     } else {
       setUser(null);
       setBootstrapping(false);
-      setMode('demo');
+      setMode(ALLOW_DEMO ? 'demo' : 'supabase');
     }
   }
 
@@ -133,6 +135,7 @@ export function App() {
           mode={mode}
           supabaseConfig={supabaseConfig}
           theme={theme}
+          allowDemo={ALLOW_DEMO}
           onToggleTheme={handleToggleTheme}
           onOpenConfig={() => setConfigOpen(true)}
           onAuthenticated={(authedUser, authedMode) => {

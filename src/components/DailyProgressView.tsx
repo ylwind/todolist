@@ -144,7 +144,6 @@ export function DailyProgressView({
 }: DailyProgressViewProps) {
   const [todayStr] = useState(() => formatDateISO(new Date()));
   const [selectedDate, setSelectedDate] = useState<string>(initialDate || todayStr);
-  const [editorMode, setEditorMode] = useState<EditorMode>('split');
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [saving, setSaving] = useState(false);
@@ -161,6 +160,9 @@ export function DailyProgressView({
 
   const savedLog = logsByDate.get(selectedDate) ?? null;
 
+  const [editorMode, setEditorMode] = useState<EditorMode>(() =>
+    logs.some((l) => l.log_date.slice(0, 10) === (initialDate || todayStr)) ? 'preview' : 'split'
+  );
   const [draftDate, setDraftDate] = useState(selectedDate);
   const [title, setTitle] = useState(savedLog?.title ?? '');
   const [content, setContent] = useState(savedLog?.content ?? '');
@@ -173,6 +175,7 @@ export function DailyProgressView({
     setTitle(target?.title ?? '');
     setContent(target?.content ?? '');
     setMood(target?.mood ?? 'focused');
+    setEditorMode(target ? 'preview' : 'split');
   }
 
   const isDirty =
@@ -594,7 +597,6 @@ export function DailyProgressView({
 
           {editorMode !== 'write' && (
             <div className="journal-pane journal-preview-pane" aria-label="Markdown 实时预览">
-              {title.trim() && <h1 className="md-doc-title">{title.trim()}</h1>}
               {content.trim() ? (
                 <div className="md-prose">
                   <ReactMarkdown
@@ -610,7 +612,7 @@ export function DailyProgressView({
                 </div>
               ) : (
                 <p className="md-empty-preview">
-                  右侧实时渲染 Markdown 预览。开始输入或点击上方「从待办生成」快速起草日报。
+                  这里将实时渲染 Markdown 预览。切换到编辑或分屏模式开始记录，或点击上方「从待办生成」。
                 </p>
               )}
             </div>

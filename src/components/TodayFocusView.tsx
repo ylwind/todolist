@@ -1,14 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  BookOpen,
   CheckCheck,
   Clock3,
   FolderKanban,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
 import type {
-  DailyLog,
   Todo,
   TodoComment,
   TodoList,
@@ -22,7 +20,6 @@ type TodayStatusTab = 'all' | 'active' | 'overdue' | 'completed';
 interface TodayFocusViewProps {
   todos: Todo[];
   lists: TodoList[];
-  dailyLogs: DailyLog[];
   selectedListId: string;
   onSelectListId: (listId: string) => void;
   subtasksByTodo: Record<string, TodoSubtask[]>;
@@ -32,7 +29,6 @@ interface TodayFocusViewProps {
   onDeleteTodo: (todo: Todo) => void;
   onOpenDetail: (todo: Todo) => void;
   onRescheduleOverdueToToday: (overdueTodos: Todo[], todayStr: string) => Promise<void>;
-  onOpenTodayJournal: (todayStr: string) => void;
 }
 
 function formatTodayHeader(date: Date): string {
@@ -46,7 +42,6 @@ function formatTodayHeader(date: Date): string {
 export function TodayFocusView({
   todos,
   lists,
-  dailyLogs,
   selectedListId,
   onSelectListId,
   subtasksByTodo,
@@ -56,7 +51,6 @@ export function TodayFocusView({
   onDeleteTodo,
   onOpenDetail,
   onRescheduleOverdueToToday,
-  onOpenTodayJournal,
 }: TodayFocusViewProps) {
   const [today] = useState(() => new Date());
   const todayStr = formatDateISO(today);
@@ -125,11 +119,6 @@ export function TodayFocusView({
     return allScopeTodos;
   }, [statusTab, todayActiveTodos, overdueTodos, todayCompletedTodos, allScopeTodos]);
 
-  const hasTodayJournal = useMemo(
-    () => dailyLogs.some((log) => log.log_date.slice(0, 10) === todayStr),
-    [dailyLogs, todayStr]
-  );
-
   function resolveListName(todo: Todo): string {
     if (todo.list_id && listNameById.has(todo.list_id)) {
       return listNameById.get(todo.list_id)!;
@@ -157,16 +146,6 @@ export function TodayFocusView({
         </div>
 
         <div className="today-header-right">
-          <button
-            id="btn-today-journal"
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onOpenTodayJournal(todayStr)}
-          >
-            <BookOpen size={14} />
-            <span>{hasTodayJournal ? '查看今日日报' : '写今日日报'}</span>
-          </button>
-
           <div className="progress-summary" aria-label="今日进度">
             <div className="progress-numbers">
               已完成 <strong>{todayCompletedTodos.length}</strong> / {allScopeTodos.length}（
