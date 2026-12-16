@@ -9,6 +9,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Search,
   Sun,
   Sunrise,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ import type {
 } from '../types/todo';
 import { CalendarAnalyticsView } from './CalendarAnalyticsView';
 import { DailyProgressView } from './DailyProgressView';
+import { GlobalSearchModal } from './GlobalSearchModal';
 import { ListModal } from './ListModal';
 import { ListsOverviewView } from './ListsOverviewView';
 import { NewTodoModal, type CreateTodoModalPayload } from './NewTodoModal';
@@ -122,6 +124,7 @@ export function TodoWorkspace({
   const [error, setError] = useState<string | null>(null);
 
   // Modals & drawer
+  const [searchOpen, setSearchOpen] = useState(false);
   const [newTodoModalOpen, setNewTodoModalOpen] = useState(false);
   const [listModalOpen, setListModalOpen] = useState(false);
   const [editingList, setEditingList] = useState<TodoList | null>(null);
@@ -256,9 +259,15 @@ export function TodoWorkspace({
     };
   }, [mode, user, myTodos, hydrateTodoRelations]);
 
-  // Keyboard shortcuts: 1-4 switch top tabs, N opens New Todo modal
+  // Keyboard shortcuts: Cmd/Ctrl+K or / opens Global Search, 1-4 switch top tabs, N opens New Todo modal
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTyping =
         target?.tagName === 'INPUT' ||
@@ -267,7 +276,10 @@ export function TodoWorkspace({
         target?.isContentEditable;
       if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      if (e.key === '1') setActiveTab('today');
+      if (e.key === '/') {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (e.key === '1') setActiveTab('today');
       else if (e.key === '2') setActiveTab('lists');
       else if (e.key === '3') setActiveTab('journal');
       else if (e.key === '4') setActiveTab('calendar');
@@ -617,6 +629,18 @@ export function TodoWorkspace({
           </div>
 
           <div className="nav-right">
+            <button
+              id="btn-open-global-search"
+              type="button"
+              className="topnav-search-trigger"
+              onClick={() => setSearchOpen(true)}
+              aria-label="全局搜索"
+            >
+              <Search size={14} />
+              <span className="topnav-search-label">搜索...</span>
+              <kbd className="topnav-search-kbd">⌘K</kbd>
+            </button>
+
             {mode === 'demo' && (
               <button
                 id="btn-demo-badge"
@@ -795,6 +819,24 @@ export function TodoWorkspace({
           <Plus size={25} strokeWidth={2.4} />
         </button>
       )}
+
+      {/* Global Keyword Search Modal */}
+      <GlobalSearchModal
+        key={searchOpen ? 'search-open' : 'search-closed'}
+        isOpen={searchOpen}
+        todos={myTodos}
+        lists={myLists}
+        dailyLogs={dailyLogs}
+        subtasksByTodo={subtasksByTodo}
+        commentsByTodo={commentsByTodo}
+        onClose={() => setSearchOpen(false)}
+        onSelectTodo={(todo) => setDetailTodoId(todo.id)}
+        onSelectDailyLog={(dateStr) => handleOpenDailyLogDate(dateStr)}
+        onSelectList={(listId) => {
+          setSelectedListId(listId);
+          setActiveTab('calendar');
+        }}
+      />
 
       {/* Spacious New Todo Modal */}
       <NewTodoModal

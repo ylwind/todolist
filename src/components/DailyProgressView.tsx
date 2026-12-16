@@ -693,6 +693,7 @@ function JournalArchiveModal({
   const [viewYear, setViewYear] = useState(() => initY || new Date().getFullYear());
   const [viewMonth, setViewMonth] = useState(() => (initM || new Date().getMonth() + 1) - 1);
   const [pickedDate, setPickedDate] = useState(initialDate);
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   const cells = useMemo(
     () => buildArchiveMonthCells(viewYear, viewMonth, todayStr),
@@ -726,6 +727,7 @@ function JournalArchiveModal({
       setViewYear(y);
       setViewMonth(m - 1);
     }
+    setCalendarOpen(false);
   }
 
   return (
@@ -737,223 +739,248 @@ function JournalArchiveModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          if (calendarOpen) setCalendarOpen(false);
+          else onClose();
+        }
+      }}
     >
-      <div className="modal-card modal-wide">
-        <div className="modal-header">
+      <div className="modal-card modal-wide archive-modal-shell">
+        <div className="modal-header archive-modal-header">
           <div>
             <h2 id="archive-modal-title" className="modal-title">
               每日进展归档
             </h2>
-            <p className="modal-desc">
-              累计记录 {logs.length} 篇日报 · 点击左侧小日历或关键词快速查阅
-            </p>
-          </div>
-          <button
-            id="btn-close-archive-modal"
-            type="button"
-            className="btn btn-ghost btn-icon"
-            onClick={onClose}
-            aria-label="关闭归档弹层"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="archive-cal-layout">
-          {/* Left: Compact Mini Calendar (No Heatmap) */}
-          <div className="archive-left-col">
-            <div className="archive-mini-cal">
-              <div className="mini-cal-header">
-                <h3 className="mini-cal-title">
-                  {viewYear} 年 {viewMonth + 1} 月
-                </h3>
-                <div className="calendar-nav-btns">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon-xs"
-                    onClick={() => shiftMonth(-1)}
-                    aria-label="上个月"
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => jumpDate(todayStr)}
-                  >
-                    今天
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-icon-xs"
-                    onClick={() => shiftMonth(1)}
-                    aria-label="下个月"
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mini-cal-weekdays" aria-hidden="true">
-                {ARCHIVE_WEEKDAYS.map((day) => (
-                  <span key={day}>{day}</span>
-                ))}
-              </div>
-
-              <div className="mini-cal-grid" role="grid">
-                {cells.map((cell) => {
-                  const log = logsByDate.get(cell.dateStr);
-                  const charLen = log ? log.content.replace(/\s+/g, '').length : 0;
-                  const level =
-                    !log ? 0 : charLen > 240 ? 4 : charLen > 120 ? 3 : charLen > 40 ? 2 : 1;
-                  const isSelected = cell.dateStr === pickedDate;
-
-                  return (
-                    <button
-                      key={cell.dateStr}
-                      type="button"
-                      className={[
-                        'mini-cal-cell',
-                        `load-${level}`,
-                        !cell.inCurrentMonth ? 'is-outside' : '',
-                        cell.isToday ? 'is-today' : '',
-                        isSelected ? 'is-selected' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      title={log ? `${cell.dateStr} · ${log.title || '每日进展'}` : cell.dateStr}
-                      onClick={() => setPickedDate(cell.dateStr)}
-                    >
-                      <span className="mini-cal-num">{cell.dayNumber}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mini-cal-footer">
-                <span className="mini-cal-hint">颜色深浅代表当日日报篇幅</span>
-              </div>
-            </div>
-
-            <div className="search-box archive-search">
-              <Search size={14} />
-              <input
-                id="journal-search-input"
-                type="text"
-                className="search-input"
-                placeholder="搜索历史日报关键词..."
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-              />
-            </div>
+            <p className="modal-desc">累计记录 {logs.length} 篇日报 · 点击右上角日历切换日期</p>
           </div>
 
-          {/* Right: Search Results OR Selected Date Markdown Preview */}
-          <div className="archive-right-col">
-            {searchQuery.trim() ? (
-              <div className="archive-preview-card">
-                <div className="archive-preview-header">
-                  <strong className="archive-preview-title">
-                    搜索结果（{filteredLogs.length} 篇）
-                  </strong>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onSearchChange('')}
-                  >
-                    清空搜索
-                  </button>
-                </div>
+          <div className="archive-header-actions">
+            {/* Top-Right Expandable Calendar Trigger + Popover */}
+            <div className="archive-cal-anchor">
+              <button
+                id="btn-toggle-archive-calendar"
+                type="button"
+                className={`btn btn-secondary btn-sm archive-cal-trigger ${
+                  calendarOpen ? 'is-open' : ''
+                }`}
+                aria-expanded={calendarOpen}
+                onClick={() => setCalendarOpen((prev) => !prev)}
+              >
+                <Calendar size={14} />
+                <span>{pickedDate}</span>
+              </button>
 
-                {filteredLogs.length === 0 ? (
-                  <div className="archive-empty-day">
-                    <span>没有找到包含「{searchQuery}」的日报</span>
+              {calendarOpen && (
+                <div
+                  id="archive-calendar-popover"
+                  className="archive-cal-popover"
+                  role="dialog"
+                  aria-label="选择归档日期"
+                >
+                  <div className="mini-cal-header">
+                    <h3 className="mini-cal-title">
+                      {viewYear} 年 {viewMonth + 1} 月
+                    </h3>
+                    <div className="calendar-nav-btns">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon-xs"
+                        onClick={() => shiftMonth(-1)}
+                        aria-label="上个月"
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        onClick={() => jumpDate(todayStr)}
+                      >
+                        今天
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon-xs"
+                        onClick={() => shiftMonth(1)}
+                        aria-label="下个月"
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="archive-list">
-                    {filteredLogs.map((item) => {
-                      const dKey = item.log_date.slice(0, 10);
+
+                  <div className="mini-cal-weekdays" aria-hidden="true">
+                    {ARCHIVE_WEEKDAYS.map((day) => (
+                      <span key={day}>{day}</span>
+                    ))}
+                  </div>
+
+                  <div className="mini-cal-grid" role="grid">
+                    {cells.map((cell) => {
+                      const log = logsByDate.get(cell.dateStr);
+                      const charLen = log ? log.content.replace(/\s+/g, '').length : 0;
+                      const level =
+                        !log ? 0 : charLen > 240 ? 4 : charLen > 120 ? 3 : charLen > 40 ? 2 : 1;
+                      const isSelected = cell.dateStr === pickedDate;
+
                       return (
                         <button
-                          key={item.id}
+                          key={cell.dateStr}
                           type="button"
-                          className={`journal-history-item ${
-                            dKey === pickedDate ? 'is-active' : ''
-                          }`}
-                          onClick={() => {
-                            jumpDate(dKey);
-                            onSearchChange('');
-                          }}
+                          className={[
+                            'mini-cal-cell',
+                            `load-${level}`,
+                            !cell.inCurrentMonth ? 'is-outside' : '',
+                            cell.isToday ? 'is-today' : '',
+                            isSelected ? 'is-selected' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          title={log ? `${cell.dateStr} · ${log.title || '每日进展'}` : cell.dateStr}
+                          onClick={() => jumpDate(cell.dateStr)}
                         >
-                          <div className="journal-history-top">
-                            <span className="journal-history-date">
-                              <span className={`mood-dot mood-${item.mood}`} />
-                              {dKey}
-                            </span>
-                          </div>
-                          <strong className="journal-history-title">
-                            {item.title || `${dKey} 日报`}
-                          </strong>
-                          <span className="journal-history-excerpt">
-                            {extractExcerpt(item.content)}
-                          </span>
+                          <span className="mini-cal-num">{cell.dayNumber}</span>
                         </button>
                       );
                     })}
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="archive-preview-card">
-                <div className="archive-preview-header">
-                  <div>
-                    <div className="archive-preview-meta">
-                      <span>{formatDateHeading(pickedDate)}</span>
-                      {pickedMood && (
-                        <>
-                          <span>·</span>
-                          <span className={`mood-dot ${pickedMood.dotClass}`} />
-                          <span>{pickedMood.label}</span>
-                        </>
-                      )}
-                    </div>
-                    <h3 className="archive-preview-title">
-                      {pickedLog ? pickedLog.title || `${pickedDate} 每日进展` : '当日未记录日报'}
-                    </h3>
-                  </div>
 
-                  <button
-                    id="btn-archive-edit-selected"
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => onEditDate(pickedDate)}
-                  >
-                    <PenLine size={13} />
-                    <span>{pickedLog ? '编辑此日报' : '去写这一天'}</span>
-                  </button>
+                  <div className="mini-cal-footer">
+                    <span className="mini-cal-hint">颜色深浅代表当日日报篇幅</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              id="btn-close-archive-modal"
+              type="button"
+              className="btn btn-ghost btn-icon"
+              onClick={onClose}
+              aria-label="关闭归档弹层"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Full-Width Archive Search + Reading Body */}
+        <div className="archive-full-body">
+          <div className="search-box archive-search">
+            <Search size={14} />
+            <input
+              id="journal-search-input"
+              type="text"
+              className="search-input"
+              placeholder="搜索历史日报日期、标题或正文关键词..."
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+            />
+          </div>
+
+          {searchQuery.trim() ? (
+            <div className="archive-preview-card full">
+              <div className="archive-preview-header">
+                <strong className="archive-preview-title">
+                  搜索结果（{filteredLogs.length} 篇）
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onSearchChange('')}
+                >
+                  清空搜索
+                </button>
+              </div>
+
+              {filteredLogs.length === 0 ? (
+                <div className="archive-empty-day">
+                  <span>没有找到包含「{searchQuery}」的日报</span>
+                </div>
+              ) : (
+                <div className="archive-list">
+                  {filteredLogs.map((item) => {
+                    const dKey = item.log_date.slice(0, 10);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`journal-history-item ${
+                          dKey === pickedDate ? 'is-active' : ''
+                        }`}
+                        onClick={() => {
+                          jumpDate(dKey);
+                          onSearchChange('');
+                        }}
+                      >
+                        <div className="journal-history-top">
+                          <span className="journal-history-date">
+                            <span className={`mood-dot mood-${item.mood}`} />
+                            {dKey}
+                          </span>
+                        </div>
+                        <strong className="journal-history-title">
+                          {item.title || `${dKey} 日报`}
+                        </strong>
+                        <span className="journal-history-excerpt">
+                          {extractExcerpt(item.content)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="archive-preview-card full">
+              <div className="archive-preview-header">
+                <div>
+                  <div className="archive-preview-meta">
+                    <span>{formatDateHeading(pickedDate)}</span>
+                    {pickedMood && (
+                      <>
+                        <span>·</span>
+                        <span className={`mood-dot ${pickedMood.dotClass}`} />
+                        <span>{pickedMood.label}</span>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="archive-preview-title">
+                    {pickedLog ? pickedLog.title || `${pickedDate} 每日进展` : '当日未记录日报'}
+                  </h3>
                 </div>
 
-                {pickedLog ? (
-                  <div className="md-prose">
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        a: ({ ...props }) => (
-                          <a {...props} target="_blank" rel="noopener noreferrer" />
-                        ),
-                      }}
-                    >
-                      {pickedLog.content}
-                    </ReactMarkdown>
-                  </div>
-                ) : (
-                  <div className="archive-empty-day">
-                    <span>{pickedDate} 还没有写日报。点击右上角按钮即可开始补记。</span>
-                  </div>
-                )}
+                <button
+                  id="btn-archive-edit-selected"
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onEditDate(pickedDate)}
+                >
+                  <PenLine size={13} />
+                  <span>{pickedLog ? '编辑此日报' : '去写这一天'}</span>
+                </button>
               </div>
-            )}
-          </div>
+
+              {pickedLog ? (
+                <div className="md-prose">
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      a: ({ ...props }) => (
+                        <a {...props} target="_blank" rel="noopener noreferrer" />
+                      ),
+                    }}
+                  >
+                    {pickedLog.content}
+                  </ReactMarkdown>
+                </div>
+              ) : (
+                <div className="archive-empty-day">
+                  <span>{pickedDate} 还没有写日报。点击右上角按钮即可开始补记。</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
