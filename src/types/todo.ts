@@ -6,7 +6,7 @@ export type FilterStatus = 'all' | 'todo' | 'in_progress' | 'done';
 
 export type ListVisibility = 'private' | 'public';
 
-export type WorkspaceTab = 'tasks' | 'journal' | 'calendar' | 'analytics' | 'explore';
+export type WorkspaceTab = 'today' | 'lists' | 'journal' | 'calendar';
 
 export type DailyMood = 'great' | 'focused' | 'normal' | 'tired';
 

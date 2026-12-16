@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Globe, Lock, X } from 'lucide-react';
-import type { ListVisibility, NewTodoListInput, TodoList } from '../types/todo';
+import { X } from 'lucide-react';
+import type { NewTodoListInput, TodoList } from '../types/todo';
 
 interface ListModalProps {
   isOpen: boolean;
@@ -12,9 +12,6 @@ interface ListModalProps {
 export function ListModal({ isOpen, initialList, onClose, onSubmit }: ListModalProps) {
   const [title, setTitle] = useState(initialList?.title ?? '');
   const [description, setDescription] = useState(initialList?.description ?? '');
-  const [visibility, setVisibility] = useState<ListVisibility>(
-    initialList?.visibility ?? 'private'
-  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,7 +28,7 @@ export function ListModal({ isOpen, initialList, onClose, onSubmit }: ListModalP
       await onSubmit({
         title: trimmed,
         description: description.trim(),
-        visibility,
+        visibility: 'private',
       });
       onClose();
     } catch (err) {
@@ -55,11 +52,9 @@ export function ListModal({ isOpen, initialList, onClose, onSubmit }: ListModalP
         <div className="modal-header">
           <div>
             <h2 id="list-modal-title" className="modal-title">
-              {initialList ? '编辑清单设置' : '新建待办清单'}
+              {initialList ? '编辑清单' : '新建待办清单'}
             </h2>
-            <p className="modal-desc">
-              选择清单可见性：私有清单仅自己可见，公开清单支持链接分享与他人评论。
-            </p>
+            <p className="modal-desc">按项目、主题或生活场景组织你的个人待办任务。</p>
           </div>
           <button
             type="button"
@@ -82,7 +77,7 @@ export function ListModal({ isOpen, initialList, onClose, onSubmit }: ListModalP
               id="list-title-input"
               type="text"
               className="input"
-              placeholder="例如：Q4 产品发布计划、2026 学习清单"
+              placeholder="例如：工作项目、学习计划、个人事务"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={60}
@@ -99,42 +94,11 @@ export function ListModal({ isOpen, initialList, onClose, onSubmit }: ListModalP
               id="list-desc-input"
               type="text"
               className="input"
-              placeholder="简短说明这份清单的目标或背景..."
+              placeholder="简短说明这份清单的目标..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               maxLength={160}
             />
-          </div>
-
-          <div className="field">
-            <span className="field-label">可见性权限</span>
-            <div className="visibility-picker">
-              <button
-                id="visibility-private-btn"
-                type="button"
-                className={`visibility-card ${visibility === 'private' ? 'is-selected' : ''}`}
-                onClick={() => setVisibility('private')}
-              >
-                <Lock size={16} />
-                <div>
-                  <strong>私有清单</strong>
-                  <span>仅自己登录后可见与编辑</span>
-                </div>
-              </button>
-
-              <button
-                id="visibility-public-btn"
-                type="button"
-                className={`visibility-card ${visibility === 'public' ? 'is-selected' : ''}`}
-                onClick={() => setVisibility('public')}
-              >
-                <Globe size={16} />
-                <div>
-                  <strong>公开清单</strong>
-                  <span>公开广场可见，支持分享与评论</span>
-                </div>
-              </button>
-            </div>
           </div>
 
           <div className="modal-actions">

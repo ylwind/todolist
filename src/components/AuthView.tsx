@@ -3,13 +3,13 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
-  Database,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   Mail,
   Moon,
+  Settings2,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -44,16 +44,16 @@ export function AuthView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const isSupabaseReady = Boolean(supabaseConfig);
-  const effectiveMode: AppMode = isSupabaseReady && mode === 'supabase' ? 'supabase' : 'demo';
+  const isBackendReady = Boolean(supabaseConfig);
+  const effectiveMode: AppMode = isBackendReady && mode === 'supabase' ? 'supabase' : 'demo';
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setNotice(null);
 
-    if (!isSupabaseReady) {
-      setError('尚未配置 Supabase，请点击右上角“配置 Supabase”，或直接点击下方“本地演示体验”。');
+    if (!isBackendReady) {
+      setError('尚未配置云端服务，请先点击右上角「配置服务」或直接进入演示模式。');
       return;
     }
 
@@ -101,15 +101,17 @@ export function AuthView({
         </div>
 
         <div className="auth-topbar-actions">
-          <button
-            id="btn-open-supabase-config"
-            type="button"
-            className={`status-pill ${isSupabaseReady ? 'is-live' : ''}`}
-            onClick={onOpenConfig}
-          >
-            <Database size={13} />
-            <span>{isSupabaseReady ? 'Supabase 已配置' : '配置 Supabase'}</span>
-          </button>
+          {!isBackendReady && (
+            <button
+              id="btn-open-supabase-config"
+              type="button"
+              className="status-pill"
+              onClick={onOpenConfig}
+            >
+              <Settings2 size={13} />
+              <span>配置服务</span>
+            </button>
+          )}
 
           <button
             id="btn-toggle-theme-auth"
@@ -127,12 +129,12 @@ export function AuthView({
         <section className="auth-card" aria-labelledby="auth-heading">
           <div className="auth-header">
             <h1 id="auth-heading" className="auth-title">
-              {authTab === 'login' ? '欢迎回来' : '创建云端账号'}
+              {authTab === 'login' ? '欢迎回来' : '创建账号'}
             </h1>
             <p className="auth-subtitle">
               {authTab === 'login'
-                ? '登录你的 Supabase 账号，同步所有个人待办事项'
-                : '使用邮箱注册，数据通过行级安全策略（RLS）独立隔离'}
+                ? '登录你的账号，同步今日待办、进度与每日进展'
+                : '使用邮箱注册，开始管理个人待办清单与每日日报'}
             </p>
           </div>
 
@@ -165,16 +167,6 @@ export function AuthView({
               注册
             </button>
           </div>
-
-          {!isSupabaseReady && (
-            <div className="alert alert-info">
-              <AlertCircle size={16} />
-              <span>
-                尚未检测到 Supabase 密钥。可点击顶部<strong>配置 Supabase</strong>
-                填入项目密钥，或使用下方本地演示模式直接体验完整功能。
-              </span>
-            </div>
-          )}
 
           {error && (
             <div className="alert alert-error" role="alert">
@@ -271,7 +263,7 @@ export function AuthView({
               disabled={loading}
             >
               {loading && <Loader2 size={16} className="spin" />}
-              <span>{authTab === 'login' ? '登录清单' : '注册并开始使用'}</span>
+              <span>{authTab === 'login' ? '登录' : '注册并开始使用'}</span>
             </button>
           </form>
 
@@ -285,13 +277,9 @@ export function AuthView({
               onClick={onQuickDemo}
             >
               <Sparkles size={15} />
-              <span>本地演示模式（无需配置密钥即可体验）</span>
+              <span>本地演示体验</span>
             </button>
           </div>
-
-          <p className="auth-footnote">
-            数据表结构与权限脚本位于 <code>supabase/schema.sql</code>
-          </p>
         </section>
       </main>
     </div>

@@ -1,27 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  BarChart3,
   BookOpen,
   CalendarDays,
   Check,
   CheckCheck,
-  Compass,
   FolderKanban,
-  Globe,
-  Lock,
   LogOut,
-  Menu,
   Moon,
   Pencil,
   Plus,
   RefreshCw,
   Search,
-  Share2,
   Sun,
+  Sunrise,
   Trash2,
   X,
 } from 'lucide-react';
+import { formatDateISO } from '../lib/demoStore';
 import { getSupabaseClient } from '../lib/supabase';
 import {
   clearCompletedTodos,
@@ -37,10 +33,7 @@ import {
   fetchActivityLogs,
   fetchComments,
   fetchDailyLogs,
-  fetchListById,
-  fetchPublicLists,
   fetchSubtasks,
-  fetchTodosByList,
   fetchUserLists,
   fetchUserTodos,
   toggleSubtask,
@@ -65,12 +58,11 @@ import type {
   UpsertDailyLogInput,
   WorkspaceTab,
 } from '../types/todo';
-import { AnalyticsView } from './AnalyticsView';
-import { CalendarView } from './CalendarView';
+import { CalendarAnalyticsView } from './CalendarAnalyticsView';
 import { DailyProgressView } from './DailyProgressView';
 import { ListModal } from './ListModal';
-import { PublicExploreView } from './PublicExploreView';
 import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { TodayFocusView } from './TodayFocusView';
 import { TodoComposer } from './TodoComposer';
 import { TodoItem } from './TodoItem';
 
@@ -78,7 +70,6 @@ interface TodoWorkspaceProps {
   user: AppUser;
   mode: AppMode;
   theme: 'light' | 'dark';
-  initialSharedListId?: string | null;
   onToggleTheme: () => void;
   onOpenConfig: () => void;
   onSignOut: () => void;
@@ -88,28 +79,23 @@ export function TodoWorkspace({
   user,
   mode,
   theme,
-  initialSharedListId,
   onToggleTheme,
   onOpenConfig,
   onSignOut,
 }: TodoWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('tasks');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Default landing tab is "今天" (Today + Overdue)
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('today');
+  const [todayStr] = useState(() => formatDateISO(new Date()));
 
   // User data
   const [myLists, setMyLists] = useState<TodoList[]>([]);
   const [myTodos, setMyTodos] = useState<Todo[]>([]);
-  const [publicLists, setPublicLists] = useState<TodoList[]>([]);
   const [activityLogs, setActivityLogs] = useState<TodoActivityLog[]>([]);
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
   const [journalTargetDate, setJournalTargetDate] = useState<string | null>(null);
 
-  // Active list context (can be one of myLists OR an external public list)
-  const [selectedListId, setSelectedListId] = useState<string | null>(
-    initialSharedListId ?? null
-  );
-  const [externalList, setExternalList] = useState<TodoList | null>(null);
-  const [externalTodos, setExternalTodos] = useState<Todo[]>([]);
+  // Selected list in "清单" tab ('__all__' shows all lists combined)
+  const [selectedListId, setSelectedListId] = useState<string>('__all__');
 
   // Subtasks & comments keyed by todo_id
   const [subtasksByTodo, setSubtasksByTodo] = useState<Record<string, TodoSubtask[]>>({});
@@ -117,13 +103,11 @@ export function TodoWorkspace({
 
   // UI state
   const [loading, setLoading] = useState(true);
-  const [loadingPublic, setLoadingPublic] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | Priority>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [realtimeLive, setRealtimeLive] = useState(false);
 
   // Modals & drawer
   const [listModalOpen, setListModalOpen] = useState(false);
@@ -179,50 +163,30 @@ export function TodoWorkspace({
   const reloadCoreData = useCallback(async () => {
     setError(null);
     try {
-      const [lists, todos, logs, pubLists, journals] = await Promise.all([
+      const [lists, todos, logs, journals] = await Promise.all([
         fetchUserLists(mode, user),
         fetchUserTodos(mode, user.id),
         fetchActivityLogs(mode, user.id),
-        fetchPublicLists(mode).catch(() => []),
         fetchDailyLogs(mode, user).catch(() => []),
       ]);
 
       setMyLists(lists);
       setMyTodos(todos);
       setActivityLogs(logs);
-      setPublicLists(pubLists);
       setDailyLogs(journals);
       await hydrateTodoRelations(todos);
 
-      // Handle deep-linked ?list=<id>
-      if (initialSharedListId) {
-        const ownedMatch = lists.find((l) => l.id === initialSharedListId);
-        if (ownedMatch) {
-          setSelectedListId(ownedMatch.id);
-          setExternalList(null);
-        } else {
-          const shared = await fetchListById(mode, initialSharedListId).catch(() => null);
-          if (shared) {
-            const sharedTodos = await fetchTodosByList(mode, shared.id);
-            setExternalList(shared);
-            setExternalTodos(sharedTodos);
-            setSelectedListId(shared.id);
-            await hydrateTodoRelations(sharedTodos);
-          } else if (lists[0]) {
-            setSelectedListId(lists[0].id);
-          }
-        }
-      } else {
-        setSelectedListId((prev) =>
-          prev && lists.some((l) => l.id === prev) ? prev : (lists[0]?.id ?? null)
-        );
-      }
+      setSelectedListId((prev) => {
+        if (prev === '__all__') return '__all__';
+        if (lists.some((l) => l.id === prev)) return prev;
+        return lists[0]?.id ?? '__all__';
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载工作区数据失败');
+      setError(err instanceof Error ? err.message : '加载数据失败');
     } finally {
       setLoading(false);
     }
-  }, [mode, user, initialSharedListId, hydrateTodoRelations]);
+  }, [mode, user, hydrateTodoRelations]);
 
   useEffect(() => {
     let cancelled = false;
@@ -236,7 +200,7 @@ export function TodoWorkspace({
     };
   }, [reloadCoreData]);
 
-  // Realtime sync in Supabase mode
+  // Silent background realtime sync when connected to Supabase
   useEffect(() => {
     if (mode !== 'supabase') return;
     const client = getSupabaseClient();
@@ -244,157 +208,109 @@ export function TodoWorkspace({
 
     const channel = client
       .channel(`workspace-${user.id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'todos' },
-        () => {
-          void fetchUserTodos(mode, user.id).then(setMyTodos);
-          if (externalList) {
-            void fetchTodosByList(mode, externalList.id).then(setExternalTodos);
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'todo_comments' },
-        () => {
-          const combined = externalList ? [...myTodos, ...externalTodos] : myTodos;
-          void hydrateTodoRelations(combined);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'todo_subtasks' },
-        () => {
-          const combined = externalList ? [...myTodos, ...externalTodos] : myTodos;
-          void hydrateTodoRelations(combined);
-        }
-      )
-      .subscribe((status) => {
-        setRealtimeLive(status === 'SUBSCRIBED');
-      });
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'todos' }, () => {
+        void fetchUserTodos(mode, user.id).then(setMyTodos);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'todo_comments' }, () => {
+        void hydrateTodoRelations(myTodos);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'todo_subtasks' }, () => {
+        void hydrateTodoRelations(myTodos);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_logs' }, () => {
+        void fetchDailyLogs(mode, user).then(setDailyLogs);
+      })
+      .subscribe();
 
     return () => {
-      setRealtimeLive(false);
       void client.removeChannel(channel);
     };
-  }, [mode, user.id, externalList, myTodos, externalTodos, hydrateTodoRelations]);
+  }, [mode, user, myTodos, hydrateTodoRelations]);
 
-  // Active list resolution
+  // Keyboard shortcuts: 1-4 switch top tabs, N focuses composer, / focuses search
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '1') setActiveTab('today');
+      else if (e.key === '2') setActiveTab('lists');
+      else if (e.key === '3') setActiveTab('journal');
+      else if (e.key === '4') setActiveTab('calendar');
+      else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        composerRef.current?.focus();
+      } else if (e.key === '/') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const activeList = useMemo(() => {
-    if (externalList && externalList.id === selectedListId) return externalList;
-    return myLists.find((l) => l.id === selectedListId) ?? myLists[0] ?? null;
-  }, [externalList, selectedListId, myLists]);
+    if (selectedListId === '__all__') return null;
+    return myLists.find((l) => l.id === selectedListId) ?? null;
+  }, [selectedListId, myLists]);
 
-  const isViewingOwnedList = Boolean(activeList && activeList.owner_id === user.id);
+  const listNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const l of myLists) map.set(l.id, l.title);
+    return map;
+  }, [myLists]);
 
   const activeListTodos = useMemo(() => {
-    if (!activeList) return [];
-    if (activeList.owner_id === user.id) {
-      return myTodos.filter((t) => t.list_id === activeList.id || t.list_id === null);
-    }
-    return externalTodos;
-  }, [activeList, user.id, myTodos, externalTodos]);
+    if (!activeList) return myTodos;
+    return myTodos.filter((t) => t.list_id === activeList.id);
+  }, [activeList, myTodos]);
 
   const detailTodo = useMemo(() => {
     if (!detailTodoId) return null;
-    return (
-      myTodos.find((t) => t.id === detailTodoId) ??
-      externalTodos.find((t) => t.id === detailTodoId) ??
-      null
-    );
-  }, [detailTodoId, myTodos, externalTodos]);
+    return myTodos.find((t) => t.id === detailTodoId) ?? null;
+  }, [detailTodoId, myTodos]);
+
+  // Badge count for "今天" tab (unfinished overdue + unfinished today)
+  const todayPendingCount = useMemo(() => {
+    return myTodos.filter(
+      (t) => !t.completed && t.due_date && t.due_date <= todayStr
+    ).length;
+  }, [myTodos, todayStr]);
 
   async function refreshActivity() {
     const logs = await fetchActivityLogs(mode, user.id).catch(() => activityLogs);
     setActivityLogs(logs);
   }
 
-  async function refreshPublicExplore() {
-    setLoadingPublic(true);
-    try {
-      const lists = await fetchPublicLists(mode);
-      setPublicLists(lists);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载公开广场失败');
-    } finally {
-      setLoadingPublic(false);
-    }
-  }
-
-  function handleSelectOwnedList(listId: string) {
-    setExternalList(null);
-    setExternalTodos([]);
+  function handleOpenListById(listId: string) {
     setSelectedListId(listId);
-    setActiveTab('tasks');
-    setSidebarOpen(false);
-  }
-
-  async function handleOpenPublicList(list: TodoList) {
-    if (list.owner_id === user.id) {
-      handleSelectOwnedList(list.id);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const todos = await fetchTodosByList(mode, list.id);
-      setExternalList(list);
-      setExternalTodos(todos);
-      setSelectedListId(list.id);
-      setActiveTab('tasks');
-      setSidebarOpen(false);
-      await hydrateTodoRelations(todos);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '打开公开清单失败');
-    } finally {
-      setLoading(false);
-    }
+    setActiveTab('lists');
   }
 
   async function handleSaveList(input: NewTodoListInput) {
+    const payload: NewTodoListInput = { ...input, visibility: 'private' };
     if (editingList) {
-      const updated = await updateTodoList(mode, user.id, editingList.id, input);
+      const updated = await updateTodoList(mode, user.id, editingList.id, payload);
       setMyLists((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
-      showToast(
-        updated.visibility === 'public'
-          ? `清单“${updated.title}”已更新为公开`
-          : `清单“${updated.title}”已更新`
-      );
+      showToast(`已更新清单「${updated.title}」`);
     } else {
-      const created = await createTodoList(mode, user, input);
+      const created = await createTodoList(mode, user, payload);
       setMyLists((prev) => [...prev, created]);
-      setExternalList(null);
       setSelectedListId(created.id);
-      setActiveTab('tasks');
-      showToast(`已创建清单“${created.title}”`);
-    }
-    void refreshPublicExplore();
-  }
-
-  async function handleToggleListVisibility(list: TodoList) {
-    if (list.owner_id !== user.id) return;
-    const nextVis = list.visibility === 'public' ? 'private' : 'public';
-    try {
-      const updated = await updateTodoList(mode, user.id, list.id, {
-        visibility: nextVis,
-      });
-      setMyLists((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
-      showToast(
-        nextVis === 'public'
-          ? '已设为公开清单，现在可复制分享链接'
-          : '已切换为私有清单，仅自己可见'
-      );
-      void refreshPublicExplore();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '切换可见性失败');
+      setActiveTab('lists');
+      showToast(`已创建清单「${created.title}」`);
     }
   }
 
   async function handleDeleteList(list: TodoList) {
-    if (list.owner_id !== user.id || myLists.length <= 1) return;
-    if (!window.confirm(`确定删除清单“${list.title}”及其所有任务吗？此操作不可撤销。`)) {
+    if (myLists.length <= 1) return;
+    if (!window.confirm(`确定删除清单「${list.title}」及其所有任务吗？此操作不可撤销。`)) {
       return;
     }
     try {
@@ -402,18 +318,11 @@ export function TodoWorkspace({
       const remaining = myLists.filter((l) => l.id !== list.id);
       setMyLists(remaining);
       setMyTodos((prev) => prev.filter((t) => t.list_id !== list.id));
-      setSelectedListId(remaining[0]?.id ?? null);
-      showToast(`已删除清单“${list.title}”`);
-      void refreshPublicExplore();
+      setSelectedListId(remaining[0]?.id ?? '__all__');
+      showToast(`已删除清单「${list.title}」`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除清单失败');
     }
-  }
-
-  function handleCopyShareLink(listId: string) {
-    const url = `${window.location.origin}${window.location.pathname}?list=${encodeURIComponent(listId)}`;
-    void navigator.clipboard?.writeText(url);
-    showToast('公开清单分享链接已复制到剪贴板');
   }
 
   // Todo CRUD
@@ -438,7 +347,6 @@ export function TodoWorkspace({
   }
 
   async function handleToggleTodo(todo: Todo) {
-    if (todo.user_id !== user.id) return;
     const nextCompleted = !todo.completed;
     const nextProgress = nextCompleted ? 100 : 0;
     const nextStatus = nextCompleted ? 'done' : 'todo';
@@ -476,15 +384,30 @@ export function TodoWorkspace({
     void refreshActivity();
   }
 
+  async function handleRescheduleOverdueToToday(overdueTodos: Todo[], targetDate: string) {
+    setError(null);
+    try {
+      const updatedList = await Promise.all(
+        overdueTodos.map((item) =>
+          updateTodo(mode, user.id, item.id, { due_date: targetDate }, item)
+        )
+      );
+      const updatedMap = new Map(updatedList.map((u) => [u.id, u]));
+      setMyTodos((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
+      showToast(`已将 ${overdueTodos.length} 项逾期任务顺延至今天`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '顺延任务失败');
+    }
+  }
+
   async function handleDeleteTodo(todo: Todo) {
-    if (todo.user_id !== user.id) return;
     const previous = myTodos;
     setMyTodos((prev) => prev.filter((item) => item.id !== todo.id));
     if (detailTodoId === todo.id) setDetailTodoId(null);
 
     try {
       await deleteTodo(mode, user.id, todo.id);
-      showToast(`已删除“${todo.title}”`, todo);
+      showToast(`已删除「${todo.title}」`, todo);
     } catch (err) {
       setMyTodos(previous);
       setError(err instanceof Error ? err.message : '删除任务失败');
@@ -509,17 +432,21 @@ export function TodoWorkspace({
   }
 
   async function handleClearCompleted() {
-    if (!activeList || !isViewingOwnedList) return;
     const completedCount = activeListTodos.filter((t) => t.completed).length;
     if (completedCount === 0) return;
 
+    const targetListId = activeList?.id ?? null;
     const previous = myTodos;
     setMyTodos((prev) =>
-      prev.filter((t) => !(t.list_id === activeList.id && t.completed))
+      prev.filter((t) => {
+        if (!t.completed) return true;
+        if (targetListId && t.list_id !== targetListId) return true;
+        return false;
+      })
     );
 
     try {
-      await clearCompletedTodos(mode, user.id, activeList.id);
+      await clearCompletedTodos(mode, user.id, targetListId);
       showToast(`已清理 ${completedCount} 项已完成任务`);
     } catch (err) {
       setMyTodos(previous);
@@ -527,7 +454,7 @@ export function TodoWorkspace({
     }
   }
 
-  // Subtasks handlers (auto-sync parent task progress!)
+  // Subtasks handlers (auto-sync parent progress)
   async function syncProgressFromSubtasks(todoId: string, nextSubtasks: TodoSubtask[]) {
     if (nextSubtasks.length === 0) return;
     const doneCount = nextSubtasks.filter((s) => s.completed).length;
@@ -582,13 +509,15 @@ export function TodoWorkspace({
     });
   }
 
-  // Daily progress / daily report handlers
+  // Daily progress handlers
   async function handleSaveDailyLog(input: UpsertDailyLogInput) {
     setError(null);
     try {
-      const saved = await upsertDailyLog(mode, user, input);
+      const saved = await upsertDailyLog(mode, user, { ...input, visibility: 'private' });
       setDailyLogs((prev) => {
-        const filtered = prev.filter((item) => item.id !== saved.id && item.log_date !== saved.log_date);
+        const filtered = prev.filter(
+          (item) => item.id !== saved.id && item.log_date !== saved.log_date
+        );
         return [saved, ...filtered].sort((a, b) => b.log_date.localeCompare(a.log_date));
       });
       void refreshActivity();
@@ -608,10 +537,9 @@ export function TodoWorkspace({
   function handleOpenDailyLogDate(dateStr: string) {
     setJournalTargetDate(dateStr);
     setActiveTab('journal');
-    setSidebarOpen(false);
   }
 
-  // Current list stats & filtered rows
+  // List tab stats & filtered items
   const listStats = useMemo(() => {
     const total = activeListTodos.length;
     const done = activeListTodos.filter((t) => t.completed || t.status === 'done').length;
@@ -626,7 +554,7 @@ export function TodoWorkspace({
     return { total, done, inProgress, todo, avgProgress };
   }, [activeListTodos]);
 
-  const visibleTodos = useMemo(() => {
+  const visibleListTodos = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return activeListTodos.filter((todo) => {
       if (filter === 'todo' && todo.status !== 'todo') return false;
@@ -642,13 +570,11 @@ export function TodoWorkspace({
     });
   }, [activeListTodos, filter, priorityFilter, searchQuery]);
 
-  const listTaskCounts = useMemo(() => {
+  const listPendingCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const todo of myTodos) {
-      if (!todo.list_id) continue;
-      if (!todo.completed) {
-        map.set(todo.list_id, (map.get(todo.list_id) ?? 0) + 1);
-      }
+      if (!todo.list_id || todo.completed) continue;
+      map.set(todo.list_id, (map.get(todo.list_id) ?? 0) + 1);
     }
     return map;
   }, [myTodos]);
@@ -657,44 +583,83 @@ export function TodoWorkspace({
 
   return (
     <div className="app-shell">
-      {/* Top Bar */}
+      {/* Top Navigation Bar (Clean, No Left Sidebar, No Infra Jargon) */}
       <header className="workspace-nav">
         <div className="workspace-nav-shell">
-          <div className="nav-left">
+          <div className="nav-brand-group">
             <button
               type="button"
-              className="btn btn-ghost btn-icon mobile-menu-btn"
-              onClick={() => setSidebarOpen((prev) => !prev)}
-              aria-label="展开侧边栏"
+              className="brand-mark"
+              onClick={() => setActiveTab('today')}
             >
-              <Menu size={18} />
-            </button>
-
-            <div className="brand-mark">
               <span className="brand-mark-icon" aria-hidden="true">
                 <Check size={17} strokeWidth={2.8} />
               </span>
               <span>Clearlist</span>
-            </div>
-
-            <button
-              id="btn-connection-status"
-              type="button"
-              className={`status-pill ${mode === 'supabase' ? 'is-live' : 'is-demo'}`}
-              onClick={onOpenConfig}
-            >
-              <span className="status-dot" aria-hidden="true" />
-              <span>
-                {mode === 'supabase'
-                  ? realtimeLive
-                    ? 'Supabase 实时同步'
-                    : 'Supabase 云端'
-                  : '演示模式 · 连接 Supabase'}
-              </span>
             </button>
+
+            <nav className="topnav-tabs" aria-label="主导航">
+              <button
+                id="nav-tab-today"
+                type="button"
+                className={`topnav-tab ${activeTab === 'today' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('today')}
+              >
+                <Sunrise size={15} />
+                <span>今天</span>
+                {todayPendingCount > 0 && (
+                  <span className="topnav-badge">{todayPendingCount}</span>
+                )}
+              </button>
+
+              <button
+                id="nav-tab-lists"
+                type="button"
+                className={`topnav-tab ${activeTab === 'lists' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('lists')}
+              >
+                <FolderKanban size={15} />
+                <span>清单</span>
+              </button>
+
+              <button
+                id="nav-tab-journal"
+                type="button"
+                className={`topnav-tab ${activeTab === 'journal' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setJournalTargetDate(null);
+                  setActiveTab('journal');
+                }}
+              >
+                <BookOpen size={15} />
+                <span>每日进展</span>
+              </button>
+
+              <button
+                id="nav-tab-calendar"
+                type="button"
+                className={`topnav-tab ${activeTab === 'calendar' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('calendar')}
+              >
+                <CalendarDays size={15} />
+                <span>日历与统计</span>
+              </button>
+            </nav>
           </div>
 
           <div className="nav-right">
+            {mode === 'demo' && (
+              <button
+                id="btn-demo-badge"
+                type="button"
+                className="status-pill is-demo"
+                onClick={onOpenConfig}
+              >
+                <span className="status-dot" aria-hidden="true" />
+                <span>演示模式</span>
+              </button>
+            )}
+
             <div className="user-chip" title={user.email}>
               <span className="user-avatar" aria-hidden="true">
                 {userInitial}
@@ -725,481 +690,353 @@ export function TodoWorkspace({
         </div>
       </header>
 
-      <div className="shell-body">
-        {/* Sidebar */}
-        {sidebarOpen && (
-          <div
-            className="sidebar-mobile-backdrop"
-            onClick={() => setSidebarOpen(false)}
-          />
+      {/* Main Content Area */}
+      <main className="topnav-main">
+        {error && (
+          <div className="alert alert-error" role="alert">
+            <AlertCircle size={16} />
+            <span style={{ flex: 1 }}>{error}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void reloadCoreData()}
+            >
+              <RefreshCw size={13} />
+              重试
+            </button>
+          </div>
         )}
-        <aside className={`workspace-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
-          <nav className="sidebar-nav" aria-label="主功能导航">
-            <button
-              id="nav-tab-tasks"
-              type="button"
-              className={`sidebar-link ${activeTab === 'tasks' ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('tasks');
-                setSidebarOpen(false);
-              }}
-            >
-              <FolderKanban size={16} />
-              <span>任务清单</span>
-            </button>
 
-            <button
-              id="nav-tab-journal"
-              type="button"
-              className={`sidebar-link ${activeTab === 'journal' ? 'is-active' : ''}`}
-              onClick={() => {
-                setJournalTargetDate(null);
-                setActiveTab('journal');
-                setSidebarOpen(false);
-              }}
-            >
-              <BookOpen size={16} />
-              <span>每日进展</span>
-              <span className="sidebar-count">{dailyLogs.length}</span>
-            </button>
+        {/* Tab 1: 今天 (Today + Overdue) */}
+        {activeTab === 'today' && (
+          loading ? (
+            <div className="today-container">
+              <div className="panel-card skeleton-list" aria-busy="true">
+                {[1, 2, 3].map((idx) => (
+                  <div key={idx} className="skeleton-row">
+                    <div className="skeleton-box" />
+                    <div className="skeleton-line" style={{ maxWidth: `${75 - idx * 12}%` }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <TodayFocusView
+              todos={myTodos}
+              lists={myLists}
+              dailyLogs={dailyLogs}
+              subtasksByTodo={subtasksByTodo}
+              commentsByTodo={commentsByTodo}
+              submitting={submitting}
+              composerRef={composerRef}
+              onCreateTodo={handleCreateTodo}
+              onToggleTodo={(item) => void handleToggleTodo(item)}
+              onUpdateTodo={handleUpdateTodo}
+              onDeleteTodo={(item) => void handleDeleteTodo(item)}
+              onOpenDetail={(item) => setDetailTodoId(item.id)}
+              onRescheduleOverdueToToday={handleRescheduleOverdueToToday}
+              onOpenTodayJournal={handleOpenDailyLogDate}
+              onGoToAllLists={() => setActiveTab('lists')}
+            />
+          )
+        )}
 
-            <button
-              id="nav-tab-calendar"
-              type="button"
-              className={`sidebar-link ${activeTab === 'calendar' ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('calendar');
-                setSidebarOpen(false);
-              }}
-            >
-              <CalendarDays size={16} />
-              <span>日历视图</span>
-            </button>
+        {/* Tab 2: 清单 (All Lists & Task Organization) */}
+        {activeTab === 'lists' && (
+          <div className="lists-container">
+            {/* Horizontal List Pill Switcher */}
+            <div className="lists-switcher-bar" role="tablist" aria-label="切换待办清单">
+              <div className="lists-switcher-pills">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedListId === '__all__'}
+                  className={`list-pill ${selectedListId === '__all__' ? 'is-active' : ''}`}
+                  onClick={() => setSelectedListId('__all__')}
+                >
+                  <span>全部清单</span>
+                  <span className="list-pill-count">
+                    {myTodos.filter((t) => !t.completed).length}
+                  </span>
+                </button>
 
-            <button
-              id="nav-tab-analytics"
-              type="button"
-              className={`sidebar-link ${activeTab === 'analytics' ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('analytics');
-                setSidebarOpen(false);
-              }}
-            >
-              <BarChart3 size={16} />
-              <span>统计与热力图</span>
-            </button>
+                {myLists.map((list) => {
+                  const active = selectedListId === list.id;
+                  const count = listPendingCounts.get(list.id) ?? 0;
+                  return (
+                    <button
+                      key={list.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`list-pill ${active ? 'is-active' : ''}`}
+                      onClick={() => setSelectedListId(list.id)}
+                    >
+                      <span>{list.title}</span>
+                      <span className="list-pill-count">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <button
-              id="nav-tab-explore"
-              type="button"
-              className={`sidebar-link ${activeTab === 'explore' ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab('explore');
-                setSidebarOpen(false);
-                void refreshPublicExplore();
-              }}
-            >
-              <Compass size={16} />
-              <span>公开广场</span>
-              <span className="sidebar-count">{publicLists.length}</span>
-            </button>
-          </nav>
-
-          <div className="sidebar-section">
-            <div className="sidebar-section-header">
-              <span>我的清单</span>
               <button
                 id="btn-new-list"
                 type="button"
-                className="btn btn-ghost btn-icon-xs"
+                className="btn btn-secondary btn-sm"
                 onClick={() => {
                   setEditingList(null);
                   setListModalOpen(true);
                 }}
-                aria-label="新建清单"
-                title="新建私有/公开清单"
               >
-                <Plus size={15} />
+                <Plus size={14} />
+                <span>新建清单</span>
               </button>
             </div>
 
-            <div className="sidebar-lists">
-              {myLists.map((list) => {
-                const isSelected = activeTab === 'tasks' && activeList?.id === list.id;
-                const activeCount = listTaskCounts.get(list.id) ?? 0;
-                return (
-                  <button
-                    key={list.id}
-                    type="button"
-                    className={`sidebar-list-item ${isSelected ? 'is-active' : ''}`}
-                    onClick={() => handleSelectOwnedList(list.id)}
-                  >
-                    <span className="sidebar-list-icon">
-                      {list.visibility === 'public' ? (
-                        <Globe size={14} />
-                      ) : (
-                        <Lock size={14} />
-                      )}
-                    </span>
-                    <span className="sidebar-list-title">{list.title}</span>
-                    <span className="sidebar-count">{activeCount}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {externalList && (
-            <div className="sidebar-section">
-              <div className="sidebar-section-header">
-                <span>正在浏览的公开清单</span>
+            {/* Active List Header */}
+            <section className="list-banner">
+              <div className="list-banner-main">
+                <h1 className="view-title">{activeList ? activeList.title : '全部待办清单'}</h1>
+                <p className="view-subtitle">
+                  {activeList
+                    ? activeList.description || '管理此清单下的全部任务、进度与评论'
+                    : `共 ${myLists.length} 个清单 · ${myTodos.length} 项待办任务`}
+                </p>
               </div>
-              <button
-                type="button"
-                className={`sidebar-list-item ${
-                  activeTab === 'tasks' && activeList?.id === externalList.id
-                    ? 'is-active'
-                    : ''
-                }`}
-                onClick={() => {
-                  setSelectedListId(externalList.id);
-                  setActiveTab('tasks');
-                }}
-              >
-                <span className="sidebar-list-icon">
-                  <Globe size={14} />
-                </span>
-                <span className="sidebar-list-title">{externalList.title}</span>
-              </button>
-            </div>
-          )}
-        </aside>
 
-        {/* Main View Canvas */}
-        <main className="shell-main">
-          {error && (
-            <div className="alert alert-error" role="alert">
-              <AlertCircle size={16} />
-              <span style={{ flex: 1 }}>{error}</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => void reloadCoreData()}
-              >
-                <RefreshCw size={13} />
-                重试
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'tasks' && activeList && (
-            <div className="tasks-container">
-              <section className="list-banner">
-                <div className="list-banner-main">
-                  <div className="list-banner-badges">
-                    <span
-                      className={`visibility-badge ${
-                        activeList.visibility === 'public' ? 'is-public' : 'is-private'
-                      }`}
-                    >
-                      {activeList.visibility === 'public' ? (
-                        <>
-                          <Globe size={12} /> 公开清单
-                        </>
-                      ) : (
-                        <>
-                          <Lock size={12} /> 私有清单
-                        </>
-                      )}
-                    </span>
-                    {!isViewingOwnedList && (
-                      <span className="readonly-badge">
-                        来自 {activeList.owner_name || '成员'} · 可查看进度与评论
-                      </span>
-                    )}
-                  </div>
-
-                  <h1 className="view-title">{activeList.title}</h1>
-                  {activeList.description && (
-                    <p className="view-subtitle">{activeList.description}</p>
-                  )}
-                </div>
-
+              {activeList && (
                 <div className="list-banner-actions">
-                  {activeList.visibility === 'public' && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    onClick={() => {
+                      setEditingList(activeList);
+                      setListModalOpen(true);
+                    }}
+                    aria-label="编辑清单"
+                    title="编辑清单"
+                  >
+                    <Pencil size={15} />
+                  </button>
+
+                  {myLists.length > 1 && (
                     <button
-                      id="btn-copy-share-link"
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleCopyShareLink(activeList.id)}
+                      className="btn btn-danger-ghost btn-icon"
+                      onClick={() => void handleDeleteList(activeList)}
+                      aria-label="删除清单"
+                      title="删除清单"
                     >
-                      <Share2 size={14} />
-                      分享链接
+                      <Trash2 size={15} />
                     </button>
                   )}
-
-                  {isViewingOwnedList && (
-                    <>
-                      <button
-                        id="btn-toggle-visibility"
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => void handleToggleListVisibility(activeList)}
-                      >
-                        {activeList.visibility === 'public' ? (
-                          <>
-                            <Lock size={14} /> 转为私有
-                          </>
-                        ) : (
-                          <>
-                            <Globe size={14} /> 设为公开
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        onClick={() => {
-                          setEditingList(activeList);
-                          setListModalOpen(true);
-                        }}
-                        aria-label="编辑清单"
-                      >
-                        <Pencil size={15} />
-                      </button>
-
-                      {myLists.length > 1 && (
-                        <button
-                          type="button"
-                          className="btn btn-danger-ghost btn-icon"
-                          onClick={() => void handleDeleteList(activeList)}
-                          aria-label="删除清单"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </>
-                  )}
                 </div>
-              </section>
+              )}
+            </section>
 
-              {/* List Overall Progress */}
-              <div className="list-progress-strip">
-                <div className="list-progress-strip-text">
-                  <span>
-                    整体进度 <strong>{listStats.avgProgress}%</strong>
-                  </span>
-                  <span>
-                    待开始 {listStats.todo} · 进行中 {listStats.inProgress} · 已完成{' '}
-                    {listStats.done}
-                  </span>
-                </div>
+            {/* Progress Strip */}
+            <div className="list-progress-strip">
+              <div className="list-progress-strip-text">
+                <span>
+                  整体进度 <strong>{listStats.avgProgress}%</strong>
+                </span>
+                <span>
+                  待开始 {listStats.todo} · 进行中 {listStats.inProgress} · 已完成 {listStats.done}
+                </span>
+              </div>
+              <div
+                className="progress-track wide"
+                role="progressbar"
+                aria-valuenow={listStats.avgProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
                 <div
-                  className="progress-track wide"
-                  role="progressbar"
-                  aria-valuenow={listStats.avgProgress}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="progress-fill"
-                    style={{ width: `${listStats.avgProgress}%` }}
-                  />
-                </div>
+                  className="progress-fill"
+                  style={{ width: `${listStats.avgProgress}%` }}
+                />
+              </div>
+            </div>
+
+            <TodoComposer
+              listId={activeList?.id ?? myLists[0]?.id ?? null}
+              lists={activeList ? undefined : myLists}
+              inputRef={composerRef}
+              submitting={submitting}
+              onCreate={handleCreateTodo}
+            />
+
+            <div className="controls-bar">
+              <div className="filter-tabs" role="tablist" aria-label="按状态筛选">
+                {(
+                  [
+                    { id: 'all', label: '全部', count: listStats.total },
+                    { id: 'todo', label: '待开始', count: listStats.todo },
+                    { id: 'in_progress', label: '进行中', count: listStats.inProgress },
+                    { id: 'done', label: '已完成', count: listStats.done },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    id={`filter-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === tab.id}
+                    className={`filter-tab ${filter === tab.id ? 'is-active' : ''}`}
+                    onClick={() => setFilter(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="filter-count">{tab.count}</span>
+                  </button>
+                ))}
               </div>
 
-              {isViewingOwnedList && (
-                <TodoComposer
-                  listId={activeList.id}
-                  inputRef={composerRef}
-                  submitting={submitting}
-                  onCreate={handleCreateTodo}
-                />
-              )}
-
-              <div className="controls-bar">
-                <div className="filter-tabs" role="tablist" aria-label="按状态筛选">
-                  {(
-                    [
-                      { id: 'all', label: '全部', count: listStats.total },
-                      { id: 'todo', label: '待开始', count: listStats.todo },
-                      { id: 'in_progress', label: '进行中', count: listStats.inProgress },
-                      { id: 'done', label: '已完成', count: listStats.done },
-                    ] as const
-                  ).map((tab) => (
+              <div className="controls-right">
+                <div className="search-box">
+                  <Search size={14} />
+                  <input
+                    id="todo-search-input"
+                    ref={searchRef}
+                    type="text"
+                    className="search-input"
+                    placeholder="搜索任务..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                  {searchQuery && (
                     <button
-                      key={tab.id}
-                      id={`filter-tab-${tab.id}`}
                       type="button"
-                      role="tab"
-                      aria-selected={filter === tab.id}
-                      className={`filter-tab ${filter === tab.id ? 'is-active' : ''}`}
-                      onClick={() => setFilter(tab.id)}
+                      className="search-clear"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="清空搜索"
                     >
-                      <span>{tab.label}</span>
-                      <span className="filter-count">{tab.count}</span>
+                      <X size={13} />
                     </button>
+                  )}
+                </div>
+
+                <select
+                  id="priority-filter-select"
+                  className="select-compact"
+                  aria-label="按优先级筛选"
+                  value={priorityFilter}
+                  onChange={(e) => setPriorityFilter(e.target.value as 'all' | Priority)}
+                >
+                  <option value="all">全部优先级</option>
+                  <option value="high">高优先级</option>
+                  <option value="medium">中优先级</option>
+                  <option value="low">低优先级</option>
+                </select>
+              </div>
+            </div>
+
+            <section className="todo-list-panel" aria-label="待办任务列表">
+              {loading ? (
+                <div className="skeleton-list" aria-busy="true">
+                  {[1, 2, 3].map((idx) => (
+                    <div key={idx} className="skeleton-row">
+                      <div className="skeleton-box" />
+                      <div
+                        className="skeleton-line"
+                        style={{ maxWidth: `${75 - idx * 12}%` }}
+                      />
+                    </div>
                   ))}
                 </div>
-
-                <div className="controls-right">
-                  <div className="search-box">
-                    <Search size={14} />
-                    <input
-                      id="todo-search-input"
-                      ref={searchRef}
-                      type="text"
-                      className="search-input"
-                      placeholder="搜索任务..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        className="search-clear"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="清空搜索"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
+              ) : visibleListTodos.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon" aria-hidden="true">
+                    <CheckCheck size={22} />
                   </div>
-
-                  <select
-                    id="priority-filter-select"
-                    className="select-compact"
-                    aria-label="按优先级筛选"
-                    value={priorityFilter}
-                    onChange={(e) => setPriorityFilter(e.target.value as 'all' | Priority)}
-                  >
-                    <option value="all">全部优先级</option>
-                    <option value="high">高优先级</option>
-                    <option value="medium">中优先级</option>
-                    <option value="low">低优先级</option>
-                  </select>
+                  <h2 className="empty-title">
+                    {activeListTodos.length === 0 ? '清单空空如也' : '没有匹配的待办事项'}
+                  </h2>
+                  <p className="empty-desc">
+                    {activeListTodos.length === 0
+                      ? '在上方输入你的第一项任务，点击任务即可拆分子任务、调整进度并记录进展。'
+                      : '试试切换筛选条件或清空搜索关键词。'}
+                  </p>
                 </div>
-              </div>
+              ) : (
+                <ul className="todo-list">
+                  {visibleListTodos.map((todo) => {
+                    const subs = subtasksByTodo[todo.id] ?? [];
+                    const comms = commentsByTodo[todo.id] ?? [];
+                    return (
+                      <TodoItem
+                        key={todo.id}
+                        todo={todo}
+                        isOwner
+                        listLabel={
+                          !activeList && todo.list_id
+                            ? listNameById.get(todo.list_id)
+                            : undefined
+                        }
+                        subtaskCount={subs.length}
+                        completedSubtaskCount={subs.filter((s) => s.completed).length}
+                        commentCount={comms.length}
+                        onToggle={(item) => void handleToggleTodo(item)}
+                        onUpdate={handleUpdateTodo}
+                        onDelete={(item) => void handleDeleteTodo(item)}
+                        onOpenDetail={(item) => setDetailTodoId(item.id)}
+                      />
+                    );
+                  })}
+                </ul>
+              )}
 
-              <section className="todo-list-panel" aria-label="待办任务列表">
-                {loading ? (
-                  <div className="skeleton-list" aria-busy="true">
-                    {[1, 2, 3].map((idx) => (
-                      <div key={idx} className="skeleton-row">
-                        <div className="skeleton-box" />
-                        <div
-                          className="skeleton-line"
-                          style={{ maxWidth: `${75 - idx * 12}%` }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ) : visibleTodos.length === 0 ? (
-                  <div className="empty-state">
-                    <div className="empty-icon" aria-hidden="true">
-                      <CheckCheck size={22} />
-                    </div>
-                    <h2 className="empty-title">
-                      {activeListTodos.length === 0 ? '这个清单还没有任务' : '没有匹配的待办事项'}
-                    </h2>
-                    <p className="empty-desc">
-                      {activeListTodos.length === 0
-                        ? isViewingOwnedList
-                          ? '在上方输入你的第一项任务，点击任务即可拆分子任务、调整进度并发表评论。'
-                          : '清单作者暂未添加任务。'
-                        : '试试切换状态或清空搜索关键词。'}
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="todo-list">
-                    {visibleTodos.map((todo) => {
-                      const subs = subtasksByTodo[todo.id] ?? [];
-                      const comms = commentsByTodo[todo.id] ?? [];
-                      return (
-                        <TodoItem
-                          key={todo.id}
-                          todo={todo}
-                          isOwner={todo.user_id === user.id}
-                          subtaskCount={subs.length}
-                          completedSubtaskCount={subs.filter((s) => s.completed).length}
-                          commentCount={comms.length}
-                          onToggle={(item) => void handleToggleTodo(item)}
-                          onUpdate={handleUpdateTodo}
-                          onDelete={(item) => void handleDeleteTodo(item)}
-                          onOpenDetail={(item) => setDetailTodoId(item.id)}
-                        />
-                      );
-                    })}
-                  </ul>
-                )}
+              {listStats.total > 0 && (
+                <footer className="list-footer">
+                  <span>点击任意任务打开进度追踪、子任务与评论面板</span>
+                  {listStats.done > 0 && (
+                    <button
+                      id="btn-clear-completed"
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => void handleClearCompleted()}
+                    >
+                      清除已完成 ({listStats.done})
+                    </button>
+                  )}
+                </footer>
+              )}
+            </section>
+          </div>
+        )}
 
-                {listStats.total > 0 && (
-                  <footer className="list-footer">
-                    <span>点击任意任务打开进度追踪、子任务与评论面板</span>
-                    {isViewingOwnedList && listStats.done > 0 && (
-                      <button
-                        id="btn-clear-completed"
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => void handleClearCompleted()}
-                      >
-                        清除已完成 ({listStats.done})
-                      </button>
-                    )}
-                  </footer>
-                )}
-              </section>
-            </div>
-          )}
+        {/* Tab 3: 每日进展 (Markdown Daily Reports) */}
+        {activeTab === 'journal' && (
+          <DailyProgressView
+            key={journalTargetDate ?? 'today'}
+            logs={dailyLogs}
+            todos={myTodos}
+            initialDate={journalTargetDate}
+            onSaveLog={handleSaveDailyLog}
+            onDeleteLog={handleDeleteDailyLog}
+            onNotify={(msg) => showToast(msg)}
+          />
+        )}
 
-          {activeTab === 'journal' && (
-            <DailyProgressView
-              key={journalTargetDate ?? 'today'}
-              logs={dailyLogs}
-              todos={myTodos}
-              initialDate={journalTargetDate}
-              onSaveLog={handleSaveDailyLog}
-              onDeleteLog={handleDeleteDailyLog}
-              onNotify={(msg) => showToast(msg)}
-            />
-          )}
-
-          {activeTab === 'calendar' && (
-            <CalendarView
-              todos={myTodos}
-              lists={myLists}
-              dailyLogs={dailyLogs}
-              defaultListId={activeList?.owner_id === user.id ? activeList.id : myLists[0]?.id ?? null}
-              onSelectTodo={(todo) => setDetailTodoId(todo.id)}
-              onToggleTodo={(todo) => void handleToggleTodo(todo)}
-              onCreateTodo={handleCreateTodo}
-              onOpenDailyLog={handleOpenDailyLogDate}
-            />
-          )}
-
-          {activeTab === 'analytics' && (
-            <AnalyticsView
-              todos={myTodos}
-              lists={myLists}
-              activityLogs={activityLogs}
-              dailyLogs={dailyLogs}
-              onOpenList={handleSelectOwnedList}
-            />
-          )}
-
-          {activeTab === 'explore' && (
-            <PublicExploreView
-              publicLists={publicLists}
-              currentUserId={user.id}
-              loading={loadingPublic}
-              onRefresh={() => void refreshPublicExplore()}
-              onOpenPublicList={(list) => void handleOpenPublicList(list)}
-              onCopyShareLink={handleCopyShareLink}
-            />
-          )}
-        </main>
-      </div>
+        {/* Tab 4: 日历与统计 (Mini-Calendar + Center Day Todos + Git Heatmap + Analytics) */}
+        {activeTab === 'calendar' && (
+          <CalendarAnalyticsView
+            todos={myTodos}
+            lists={myLists}
+            activityLogs={activityLogs}
+            dailyLogs={dailyLogs}
+            subtasksByTodo={subtasksByTodo}
+            commentsByTodo={commentsByTodo}
+            submitting={submitting}
+            onCreateTodo={handleCreateTodo}
+            onToggleTodo={(todo) => void handleToggleTodo(todo)}
+            onUpdateTodo={handleUpdateTodo}
+            onDeleteTodo={(todo) => void handleDeleteTodo(todo)}
+            onSelectTodo={(todo) => setDetailTodoId(todo.id)}
+            onOpenDailyLog={handleOpenDailyLogDate}
+            onOpenList={handleOpenListById}
+          />
+        )}
+      </main>
 
       {/* Create/Edit List Modal */}
       <ListModal
@@ -1213,12 +1050,12 @@ export function TodoWorkspace({
         onSubmit={handleSaveList}
       />
 
-      {/* Task Detail Drawer (Progress, Subtasks, Comments) */}
+      {/* Task Detail Drawer */}
       <TaskDetailDrawer
         key={detailTodo ? `${detailTodo.id}:${detailTodo.updated_at}` : 'closed'}
         todo={detailTodo}
         currentUser={user}
-        isOwner={Boolean(detailTodo && detailTodo.user_id === user.id)}
+        isOwner
         subtasks={detailTodo ? (subtasksByTodo[detailTodo.id] ?? []) : []}
         comments={detailTodo ? (commentsByTodo[detailTodo.id] ?? []) : []}
         onClose={() => setDetailTodoId(null)}

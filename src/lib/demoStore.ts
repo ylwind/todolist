@@ -15,14 +15,14 @@ import type {
   UpsertDailyLogInput,
 } from '../types/todo';
 
-const DEMO_USERS_KEY = 'clearlist_pro_demo_users';
-const DEMO_SESSION_KEY = 'clearlist_pro_demo_session';
-const DEMO_LISTS_KEY = 'clearlist_pro_demo_lists';
-const DEMO_TODOS_KEY = 'clearlist_pro_demo_todos';
-const DEMO_SUBTASKS_KEY = 'clearlist_pro_demo_subtasks';
-const DEMO_COMMENTS_KEY = 'clearlist_pro_demo_comments';
-const DEMO_LOGS_KEY = 'clearlist_pro_demo_logs';
-const DEMO_DAILY_LOGS_KEY = 'clearlist_pro_demo_daily_logs';
+const DEMO_USERS_KEY = 'clearlist_v3_demo_users';
+const DEMO_SESSION_KEY = 'clearlist_v3_demo_session';
+const DEMO_LISTS_KEY = 'clearlist_v3_demo_lists';
+const DEMO_TODOS_KEY = 'clearlist_v3_demo_todos';
+const DEMO_SUBTASKS_KEY = 'clearlist_v3_demo_subtasks';
+const DEMO_COMMENTS_KEY = 'clearlist_v3_demo_comments';
+const DEMO_LOGS_KEY = 'clearlist_v3_demo_logs';
+const DEMO_DAILY_LOGS_KEY = 'clearlist_v3_demo_daily_logs';
 
 interface StoredDemoUser {
   id: string;
@@ -123,66 +123,49 @@ function seedDemoDataForUser(user: AppUser): void {
   if (existingLists.some((l) => l.owner_id === user.id)) return;
 
   const now = new Date().toISOString();
-  const privateListId = createId();
-  const publicListId = createId();
-  const communityOwnerId = 'demo-community-alex';
-  const communityListId = 'demo-community-list-1';
+  const workListId = createId();
+  const studyListId = createId();
 
   const newLists: TodoList[] = [
     {
-      id: privateListId,
+      id: workListId,
       owner_id: user.id,
       owner_name: user.displayName,
-      title: '个人核心待办',
-      description: '仅自己可见的日常任务、排期与进度追踪',
+      title: '工作推进',
+      description: '日常核心工作、需求评审与里程碑追踪',
       visibility: 'private',
       created_at: getIsoOffset(-14),
       updated_at: now,
     },
     {
-      id: publicListId,
+      id: studyListId,
       owner_id: user.id,
       owner_name: user.displayName,
-      title: '2026 学习与产品路线图',
-      description: '公开分享清单：任何访问者都可以查看进度并在任务下留言讨论',
-      visibility: 'public',
+      title: '学习与成长',
+      description: '阅读计划、技术沉淀与个人成长清单',
+      visibility: 'private',
       created_at: getIsoOffset(-10),
       updated_at: now,
     },
   ];
-
-  const hasCommunity = existingLists.some((l) => l.id === communityListId);
-  if (!hasCommunity) {
-    newLists.push({
-      id: communityListId,
-      owner_id: communityOwnerId,
-      owner_name: 'alex_dev',
-      title: '开源项目冲刺清单（公开示例）',
-      description: '由其他成员公开分享的清单，你可以查看进度并直接发表评论',
-      visibility: 'public',
-      created_at: getIsoOffset(-20),
-      updated_at: now,
-    });
-  }
 
   const todo1Id = createId();
   const todo2Id = createId();
   const todo3Id = createId();
   const todo4Id = createId();
   const todo5Id = createId();
-  const communityTodo1 = 'demo-community-todo-1';
-  const communityTodo2 = 'demo-community-todo-2';
+  const todo6Id = createId();
 
   const newTodos: Todo[] = [
     {
       id: todo1Id,
       user_id: user.id,
-      list_id: privateListId,
-      title: '在 Supabase SQL Editor 运行新版 schema.sql',
-      notes: '升级数据库表以支持公开/私有清单、子任务、评论系统与活动热力图',
+      list_id: workListId,
+      title: '完成 Q4 产品需求评审文档',
+      notes: '梳理核心用户反馈，补充排期风险评估与上线节点',
       completed: false,
       status: 'in_progress',
-      progress: 60,
+      progress: 65,
       priority: 'high',
       due_date: getDateOffset(0),
       completed_at: null,
@@ -192,106 +175,86 @@ function seedDemoDataForUser(user: AppUser): void {
     {
       id: todo2Id,
       user_id: user.id,
-      list_id: privateListId,
-      title: '整理本周工作复盘与下周排期',
-      notes: '结合日历视图确认截止日期，避免高优先级任务堆积',
+      list_id: workListId,
+      title: '核对首页与日历交互细节',
+      notes: '确认移动端响应与键盘快捷操作体验',
       completed: false,
       status: 'todo',
       progress: 0,
       priority: 'medium',
-      due_date: getDateOffset(2),
+      due_date: getDateOffset(0),
       completed_at: null,
       created_at: getIsoOffset(-1),
       updated_at: now,
     },
     {
-      id: todo3Id,
+      id: todo6Id,
       user_id: user.id,
-      list_id: privateListId,
-      title: '完成账号登录与 RLS 数据隔离测试',
-      notes: '验证私有清单仅自己可见，公开清单支持他人查看和评论',
-      completed: true,
-      status: 'done',
-      progress: 100,
+      list_id: workListId,
+      title: '提交上周项目复盘纪要',
+      notes: '整理遗留问题并同步下阶段行动项',
+      completed: false,
+      status: 'in_progress',
+      progress: 40,
       priority: 'high',
-      due_date: getDateOffset(-1),
-      completed_at: getIsoOffset(-1),
+      due_date: getDateOffset(-2),
+      completed_at: null,
       created_at: getIsoOffset(-4),
       updated_at: getIsoOffset(-1),
     },
     {
+      id: todo3Id,
+      user_id: user.id,
+      list_id: workListId,
+      title: '整理本周团队周会同步材料',
+      notes: '汇总各模块完成率与下周重点目标',
+      completed: true,
+      status: 'done',
+      progress: 100,
+      priority: 'medium',
+      due_date: getDateOffset(0),
+      completed_at: now,
+      created_at: getIsoOffset(-3),
+      updated_at: now,
+    },
+    {
       id: todo4Id,
       user_id: user.id,
-      list_id: publicListId,
-      title: '完成 Supabase 全栈实战专栏',
-      notes: '涵盖 Auth、Row Level Security、Realtime 订阅和 Edge Functions',
+      list_id: studyListId,
+      title: '精读《深度工作》第三章并写笔记',
+      notes: '提炼专注时间块方法应用到每日节奏中',
       completed: false,
       status: 'in_progress',
       progress: 50,
-      priority: 'high',
-      due_date: getDateOffset(5),
+      priority: 'medium',
+      due_date: getDateOffset(2),
       completed_at: null,
-      created_at: getIsoOffset(-6),
+      created_at: getIsoOffset(-5),
       updated_at: now,
     },
     {
       id: todo5Id,
       user_id: user.id,
-      list_id: publicListId,
-      title: '上线 GitHub Pages 自动化发布流程',
-      notes: '通过 GitHub Actions 注入前端环境变量并自动构建部署',
+      list_id: studyListId,
+      title: '制定下月阅读与运动打卡计划',
+      notes: '每周至少 3 次有氧运动 + 2 篇读书笔记',
       completed: true,
       status: 'done',
       progress: 100,
       priority: 'low',
       due_date: getDateOffset(-3),
       completed_at: getIsoOffset(-3),
-      created_at: getIsoOffset(-7),
+      created_at: getIsoOffset(-6),
       updated_at: getIsoOffset(-3),
     },
   ];
-
-  if (!hasCommunity) {
-    newTodos.push(
-      {
-        id: communityTodo1,
-        user_id: communityOwnerId,
-        list_id: communityListId,
-        title: '设计 v2.0 贡献热力图与效率统计面板',
-        notes: '支持按日查看打卡强度、最长连击与近 14 天趋势',
-        completed: false,
-        status: 'in_progress',
-        progress: 75,
-        priority: 'high',
-        due_date: getDateOffset(1),
-        completed_at: null,
-        created_at: getIsoOffset(-5),
-        updated_at: now,
-      },
-      {
-        id: communityTodo2,
-        user_id: communityOwnerId,
-        list_id: communityListId,
-        title: '发布公开清单只读权限与评论规范',
-        notes: '欢迎在评论区提出你的建议！',
-        completed: true,
-        status: 'done',
-        progress: 100,
-        priority: 'medium',
-        due_date: getDateOffset(-2),
-        completed_at: getIsoOffset(-2),
-        created_at: getIsoOffset(-9),
-        updated_at: getIsoOffset(-2),
-      }
-    );
-  }
 
   const newSubtasks: TodoSubtask[] = [
     {
       id: createId(),
       todo_id: todo1Id,
       user_id: user.id,
-      title: '复制 supabase/schema.sql 脚本',
+      title: '整理核心场景与痛点清单',
       completed: true,
       position: 0,
       created_at: getIsoOffset(-2),
@@ -300,7 +263,7 @@ function seedDemoDataForUser(user: AppUser): void {
       id: createId(),
       todo_id: todo1Id,
       user_id: user.id,
-      title: '在 SQL Editor 执行建表与 RLS 策略',
+      title: '绘制关键页面线框图',
       completed: true,
       position: 1,
       created_at: getIsoOffset(-2),
@@ -309,7 +272,7 @@ function seedDemoDataForUser(user: AppUser): void {
       id: createId(),
       todo_id: todo1Id,
       user_id: user.id,
-      title: '验证公开清单分享链接与评论功能',
+      title: '与设计及开发确认交付节点',
       completed: false,
       position: 2,
       created_at: getIsoOffset(-1),
@@ -318,19 +281,19 @@ function seedDemoDataForUser(user: AppUser): void {
       id: createId(),
       todo_id: todo4Id,
       user_id: user.id,
-      title: '掌握 PostgreSQL Row Level Security 策略写法',
+      title: '完成章节精读与划线',
       completed: true,
       position: 0,
-      created_at: getIsoOffset(-5),
+      created_at: getIsoOffset(-4),
     },
     {
       id: createId(),
       todo_id: todo4Id,
       user_id: user.id,
-      title: '实现 Realtime 多端实时数据同步',
+      title: '在每日进展中整理实践心得',
       completed: false,
       position: 1,
-      created_at: getIsoOffset(-4),
+      created_at: getIsoOffset(-3),
     },
   ];
 
@@ -340,29 +303,10 @@ function seedDemoDataForUser(user: AppUser): void {
       todo_id: todo1Id,
       user_id: user.id,
       author_name: user.displayName,
-      content: '脚本已经兼容旧版 todos 表，直接重复运行也不会报错。',
+      content: '第一版评审稿已整理完毕，下午 3 点同步确认细节。',
       created_at: getIsoOffset(-1),
-    },
-    {
-      id: createId(),
-      todo_id: todo4Id,
-      user_id: communityOwnerId,
-      author_name: 'alex_dev',
-      content: '这份公开学习路线图很清晰，期待 Realtime 部分的实战笔记！',
-      created_at: getIsoOffset(-2),
     },
   ];
-
-  if (!hasCommunity) {
-    newComments.push({
-      id: createId(),
-      todo_id: communityTodo1,
-      user_id: communityOwnerId,
-      author_name: 'alex_dev',
-      content: '目前热力图配色已定稿为森林绿 5 阶渐变，大家可以在这里留言提建议。',
-      created_at: getIsoOffset(-1),
-    });
-  }
 
   // Seed realistic past-90-day activity logs so the Git heatmap is immediately rich & inspectable
   const seededLogs: TodoActivityLog[] = [];
@@ -775,29 +719,24 @@ export const demoStore = {
           user_id: user.id,
           author_name: user.displayName,
           log_date: todayStr,
-          title: '完成 Clearlist Pro 升级与每日进展模块联调',
+          title: '推进 Q4 需求评审与本周重点交付',
           mood: 'focused',
           visibility: 'private',
           content: [
             '## ✅ 今日核心进展',
-            '- [x] 完成公开 / 私有待办清单权限与 RLS 策略配置',
-            '- [x] 上线 **Git 风格贡献热力图** 与月历排期视图',
-            '- [ ] 在 Supabase SQL Editor 执行新版 `supabase/schema.sql`',
+            '- [x] 整理本周团队周会同步材料并完成对齐',
+            '- [x] 完成 Q4 需求评审初稿的关键线框图与风险点梳理',
+            '- [ ] 下午与设计确认日历与首页交互细节',
             '',
-            '## 📊 关键指标',
-            '| 模块 | 状态 | 说明 |',
+            '## 📊 重点事项进度',
+            '| 事项 | 当前进度 | 备注 |',
             '| --- | --- | --- |',
-            '| 账号登录 & RLS | 已上线 | 邮箱注册登录与数据隔离 |',
-            '| 进度追踪 & 评论 | 已上线 | 子任务自动联动进度百分比 |',
-            '| 每日进展日报 | 开发中 | 支持 GFM Markdown 分屏预览 |',
+            '| Q4 产品需求评审文档 | 65% | 待确认最终交付节点 |',
+            '| 团队周会同步材料 | 100% | 已同步完成 |',
+            '| 深度工作阅读笔记 | 50% | 本周完成第三章总结 |',
             '',
             '## 💡 复盘与明日计划',
-            '> 保持每天花 3 分钟用日报复盘，结合热力图观察长期节奏。',
-            '',
-            '```ts',
-            '// 支持代码块高亮与一键复制 Markdown 发给团队',
-            'const streak = "持续推进，每天一点进展";',
-            '```',
+            '> 先处理逾期和今日高优事项，再推进长期清单，节奏明显更顺畅。',
           ].join('\n'),
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -807,17 +746,17 @@ export const demoStore = {
           user_id: user.id,
           author_name: user.displayName,
           log_date: yesterdayStr,
-          title: '搭建 Supabase 后端与 GitHub Pages 自动化部署',
+          title: '梳理本周排期与学习计划',
           mood: 'great',
-          visibility: 'public',
+          visibility: 'private',
           content: [
             '## ✅ 已完成',
-            '- [x] 配置 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY` 仓库变量',
-            '- [x] 打通 GitHub Actions 自动构建部署至 GitHub Pages',
+            '- [x] 拆分本周重点任务的里程碑子任务',
+            '- [x] 制定下月阅读与运动打卡计划',
             '',
-            '## 📌 明日待办',
-            '- 补充任务评论与子任务进度联动',
-            '- 验证多端 Realtime 实时同步效果',
+            '## 📌 明日重点',
+            '- 完成需求评审文档主体内容',
+            '- 清空历史逾期任务',
           ].join('\n'),
           created_at: getIsoOffset(-1),
           updated_at: getIsoOffset(-1),

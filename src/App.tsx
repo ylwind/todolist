@@ -107,19 +107,11 @@ export function App() {
     }
   }
 
-  const [initialSharedListId] = useState<string | null>(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('list');
-    } catch {
-      return null;
-    }
-  });
-
   if (bootstrapping) {
     return (
       <div className="loading-screen">
         <Loader2 size={24} className="spin" />
-        <span>正在连接账号会话...</span>
+        <span>正在加载...</span>
       </div>
     );
   }
@@ -132,7 +124,6 @@ export function App() {
           user={user}
           mode={mode}
           theme={theme}
-          initialSharedListId={initialSharedListId}
           onToggleTheme={handleToggleTheme}
           onOpenConfig={() => setConfigOpen(true)}
           onSignOut={() => void handleSignOut()}

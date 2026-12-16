@@ -9,11 +9,9 @@ import {
   Columns2,
   Copy,
   Eye,
-  Globe,
   Heading2,
   Italic,
   List,
-  Lock,
   Minus,
   PenLine,
   Quote,
@@ -27,7 +25,6 @@ import { formatDateISO } from '../lib/demoStore';
 import type {
   DailyLog,
   DailyMood,
-  ListVisibility,
   Todo,
   UpsertDailyLogInput,
 } from '../types/todo';
@@ -157,9 +154,6 @@ export function DailyProgressView({
   const [title, setTitle] = useState(savedLog?.title ?? '');
   const [content, setContent] = useState(savedLog?.content ?? '');
   const [mood, setMood] = useState<DailyMood>(savedLog?.mood ?? 'focused');
-  const [visibility, setVisibility] = useState<ListVisibility>(
-    savedLog?.visibility ?? 'private'
-  );
 
   // Sync local draft when switching to another date
   function selectDate(nextDate: string) {
@@ -169,7 +163,6 @@ export function DailyProgressView({
     setTitle(target?.title ?? '');
     setContent(target?.content ?? '');
     setMood(target?.mood ?? 'focused');
-    setVisibility(target?.visibility ?? 'private');
   }
 
   // If savedLog arrives asynchronously on initial mount for the same date when user hasn't typed yet
@@ -177,8 +170,7 @@ export function DailyProgressView({
     draftDate === selectedDate &&
     (title !== (savedLog?.title ?? '') ||
       content !== (savedLog?.content ?? '') ||
-      mood !== (savedLog?.mood ?? 'focused') ||
-      visibility !== (savedLog?.visibility ?? 'private'));
+      mood !== (savedLog?.mood ?? 'focused'));
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -205,7 +197,7 @@ export function DailyProgressView({
         title: title.trim() || `${selectedDate} 每日进展`,
         content,
         mood,
-        visibility,
+        visibility: 'private',
       });
       onNotify(`已保存 ${selectedDate} 日报`);
     } finally {
@@ -220,7 +212,6 @@ export function DailyProgressView({
     setTitle('');
     setContent('');
     setMood('focused');
-    setVisibility('private');
     onNotify(`已删除 ${savedLog.log_date} 日报`);
   }
 
@@ -331,9 +322,6 @@ export function DailyProgressView({
                       <span className={`mood-dot mood-${item.mood}`} aria-hidden="true" />
                       {item.log_date.slice(0, 10)}
                     </span>
-                    <span className="journal-history-vis">
-                      {item.visibility === 'public' ? <Globe size={12} /> : <Lock size={12} />}
-                    </span>
                   </div>
                   <strong className="journal-history-title">
                     {item.title || `${item.log_date} 日报`}
@@ -359,7 +347,7 @@ export function DailyProgressView({
                 {savedLog
                   ? isDirty
                     ? '有未保存的修改（Ctrl/⌘ + S 保存）'
-                    : `已同步 · ${charCount} 字`
+                    : `已保存 · ${charCount} 字`
                   : '新日报草稿 · 尚未保存'}
               </span>
             </div>
@@ -449,7 +437,7 @@ export function DailyProgressView({
           </div>
         </header>
 
-        {/* Title, Mood & Visibility Bar */}
+        {/* Title & Mood Bar */}
         <div className="journal-meta-bar">
           <input
             id="journal-title-input"
@@ -475,27 +463,6 @@ export function DailyProgressView({
                 </button>
               ))}
             </div>
-
-            <button
-              type="button"
-              className={`visibility-badge ${
-                visibility === 'public' ? 'is-public' : 'is-private'
-              }`}
-              onClick={() =>
-                setVisibility((prev) => (prev === 'public' ? 'private' : 'public'))
-              }
-              title="点击切换日报可见性"
-            >
-              {visibility === 'public' ? (
-                <>
-                  <Globe size={12} /> 公开日报
-                </>
-              ) : (
-                <>
-                  <Lock size={12} /> 私有日报
-                </>
-              )}
-            </button>
           </div>
         </div>
 

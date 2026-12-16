@@ -1,10 +1,12 @@
 import { useState, type FormEvent, type RefObject } from 'react';
-import { Calendar, Plus } from 'lucide-react';
-import type { NewTodoInput, Priority } from '../types/todo';
+import { Calendar, FolderKanban, Plus } from 'lucide-react';
+import type { NewTodoInput, Priority, TodoList } from '../types/todo';
 
 interface TodoComposerProps {
   listId: string | null;
+  lists?: TodoList[];
   defaultDueDate?: string;
+  placeholder?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
   submitting: boolean;
   onCreate: (input: NewTodoInput) => Promise<void>;
@@ -18,7 +20,9 @@ const PRIORITIES: { value: Priority; label: string }[] = [
 
 export function TodoComposer({
   listId,
+  lists,
   defaultDueDate = '',
+  placeholder = '写下一件待办事项，按 Enter 快速添加...',
   inputRef,
   submitting,
   onCreate,
@@ -27,7 +31,12 @@ export function TodoComposer({
   const [notes, setNotes] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [dueDate, setDueDate] = useState(defaultDueDate);
+  const [chosenListId, setChosenListId] = useState<string>(listId ?? lists?.[0]?.id ?? '');
   const [expanded, setExpanded] = useState(false);
+
+  const effectiveListId =
+    lists && lists.length > 0 ? chosenListId || listId || lists[0].id : listId;
+  const effectiveDueDate = dueDate || defaultDueDate;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -35,11 +44,11 @@ export function TodoComposer({
     if (!trimmed || submitting) return;
 
     await onCreate({
-      list_id: listId,
+      list_id: effectiveListId,
       title: trimmed,
       notes: notes.trim(),
       priority,
-      due_date: dueDate || defaultDueDate || null,
+      due_date: effectiveDueDate || null,
     });
 
     setTitle('');
@@ -58,7 +67,7 @@ export function TodoComposer({
           ref={inputRef}
           type="text"
           className="composer-input"
-          placeholder="写下一件待办事项，按 Enter 快速添加..."
+          placeholder={placeholder}
           value={title}
           onFocus={() => setExpanded(true)}
           onChange={(e) => setTitle(e.target.value)}
@@ -108,10 +117,27 @@ export function TodoComposer({
                 <input
                   id="new-todo-due-date"
                   type="date"
-                  value={dueDate || defaultDueDate}
+                  value={effectiveDueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                 />
               </label>
+
+              {lists && lists.length > 1 && (
+                <label className="date-pill-input" aria-label="所属清单">
+                  <FolderKanban size={13} />
+                  <select
+                    className="composer-list-select"
+                    value={effectiveListId ?? ''}
+                    onChange={(e) => setChosenListId(e.target.value)}
+                  >
+                    {lists.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           </div>
         </>

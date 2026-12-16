@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Calendar, Check, ListChecks, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import { Calendar, Check, FolderKanban, ListChecks, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import type { Priority, Todo, UpdateTodoInput } from '../types/todo';
 
 interface TodoItemProps {
   todo: Todo;
   isOwner: boolean;
+  listLabel?: string;
   subtaskCount: number;
   completedSubtaskCount: number;
   commentCount: number;
@@ -41,6 +42,7 @@ function getDueBadge(dueDate: string | null, completed: boolean) {
 export function TodoItem({
   todo,
   isOwner,
+  listLabel,
   subtaskCount,
   completedSubtaskCount,
   commentCount,
@@ -188,6 +190,12 @@ export function TodoItem({
         </div>
 
         <div className="todo-meta">
+          {listLabel && (
+            <span className="meta-tag due-normal">
+              <FolderKanban size={11} />
+              {listLabel}
+            </span>
+          )}
           <span className={`meta-tag priority-${todo.priority}`}>
             <span className={`priority-dot ${todo.priority}`} aria-hidden="true" />
             {PRIORITY_LABELS[todo.priority]}
