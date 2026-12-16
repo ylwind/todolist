@@ -4550,6 +4550,7 @@ button.hm-cell.is-selected {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .filter-tab.has-alert:not(.is-active) {

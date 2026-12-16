@@ -132,60 +132,34 @@ export function TodayFocusView({
       </header>
 
       {/* Horizontal Status Tabs + Ownership Filter + List Filter Bar */}
-      <div className="today-toolbar">
-        <div className="today-status-tabs" role="tablist" aria-label="按任务状态筛选">
-          <button
-            id="today-tab-all"
-            type="button"
-            role="tab"
-            aria-selected={statusTab === 'all'}
-            className={`today-status-tab ${statusTab === 'all' ? 'is-active' : ''}`}
-            onClick={() => setStatusTab('all')}
-          >
-            <span>全部</span>
-            <span className="status-tab-count">{allScopeTodos.length}</span>
-          </button>
-
-          <button
-            id="today-tab-active"
-            type="button"
-            role="tab"
-            aria-selected={statusTab === 'active'}
-            className={`today-status-tab ${statusTab === 'active' ? 'is-active' : ''}`}
-            onClick={() => setStatusTab('active')}
-          >
-            <span>待完成</span>
-            <span className="status-tab-count">{todayActiveTodos.length}</span>
-          </button>
-
-          <button
-            id="today-tab-overdue"
-            type="button"
-            role="tab"
-            aria-selected={statusTab === 'overdue'}
-            className={`today-status-tab is-overdue-tab ${
-              statusTab === 'overdue' ? 'is-active' : ''
-            }`}
-            onClick={() => setStatusTab('overdue')}
-          >
-            <span>已逾期</span>
-            <span className="status-tab-count">{overdueTodos.length}</span>
-          </button>
-
-          <button
-            id="today-tab-completed"
-            type="button"
-            role="tab"
-            aria-selected={statusTab === 'completed'}
-            className={`today-status-tab ${statusTab === 'completed' ? 'is-active' : ''}`}
-            onClick={() => setStatusTab('completed')}
-          >
-            <span>今日已完成</span>
-            <span className="status-tab-count">{todayCompletedTodos.length}</span>
-          </button>
+      <div className="today-controls-bar">
+        <div className="filter-tabs" role="tablist" aria-label="按任务状态筛选">
+          {(
+            [
+              { id: 'all', label: '全部', count: allScopeTodos.length },
+              { id: 'active', label: '待完成', count: todayActiveTodos.length },
+              { id: 'overdue', label: '已逾期', count: overdueTodos.length },
+              { id: 'completed', label: '今日已完成', count: todayCompletedTodos.length },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              id={`today-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={statusTab === tab.id}
+              className={`filter-tab ${statusTab === tab.id ? 'is-active' : ''} ${
+                tab.id === 'overdue' && tab.count > 0 ? 'has-alert' : ''
+              }`}
+              onClick={() => setStatusTab(tab.id)}
+            >
+              <span>{tab.label}</span>
+              <span className="filter-count">{tab.count}</span>
+            </button>
+          ))}
         </div>
 
-        <div className="today-filter-controls">
+        <div className="today-controls-right">
           <label className="list-filter-select-wrap" aria-label="按负责方式筛选">
             <UserCheck size={14} />
             <select
@@ -221,21 +195,21 @@ export function TodayFocusView({
 
       {/* Overdue Quick Reschedule Banner */}
       {overdueTodos.length > 0 && (statusTab === 'all' || statusTab === 'overdue') && (
-        <div className="overdue-inline-banner">
-          <div className="overdue-inline-left">
+        <div className="overdue-action-strip">
+          <span className="overdue-action-text">
             <AlertTriangle size={15} />
             <span>
               有 <strong>{overdueTodos.length}</strong> 项待办已逾期未完成
             </span>
-          </div>
+          </span>
           <button
             id="btn-reschedule-overdue"
             type="button"
-            className="btn btn-secondary btn-xs"
+            className="btn btn-secondary btn-sm"
             onClick={() => void handleRescheduleAll()}
             disabled={rescheduling}
           >
-            <Clock3 size={12} />
+            <Clock3 size={14} />
             <span>{rescheduling ? '顺延中...' : '全部顺延至今天'}</span>
           </button>
         </div>
