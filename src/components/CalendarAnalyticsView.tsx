@@ -12,7 +12,6 @@ import {
 import { formatDateISO } from '../lib/demoStore';
 import type {
   DailyLog,
-  NewTodoInput,
   Priority,
   Todo,
   TodoActivityLog,
@@ -21,7 +20,6 @@ import type {
   TodoSubtask,
   UpdateTodoInput,
 } from '../types/todo';
-import { TodoComposer } from './TodoComposer';
 import { TodoItem } from './TodoItem';
 
 interface CalendarAnalyticsViewProps {
@@ -29,10 +27,12 @@ interface CalendarAnalyticsViewProps {
   lists: TodoList[];
   activityLogs: TodoActivityLog[];
   dailyLogs: DailyLog[];
+  selectedListId: string;
+  onSelectListId: (listId: string) => void;
   subtasksByTodo: Record<string, TodoSubtask[]>;
   commentsByTodo: Record<string, TodoComment[]>;
-  submitting: boolean;
-  onCreateTodo: (input: NewTodoInput) => Promise<void>;
+  selectedDate: string;
+  onSelectDate: (dateStr: string) => void;
   onToggleTodo: (todo: Todo) => void;
   onUpdateTodo: (id: string, patch: UpdateTodoInput) => Promise<void>;
   onDeleteTodo: (todo: Todo) => void;
@@ -109,10 +109,12 @@ export function CalendarAnalyticsView({
   lists,
   activityLogs,
   dailyLogs,
+  selectedListId,
+  onSelectListId,
   subtasksByTodo,
   commentsByTodo,
-  submitting,
-  onCreateTodo,
+  selectedDate,
+  onSelectDate,
   onToggleTodo,
   onUpdateTodo,
   onDeleteTodo,
@@ -129,7 +131,6 @@ export function CalendarAnalyticsView({
 
   const [viewYear, setViewYear] = useState(anchorDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(anchorDate.getMonth());
-  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
 
   const listNameById = useMemo(() => {
@@ -137,6 +138,18 @@ export function CalendarAnalyticsView({
     for (const l of lists) map.set(l.id, l.title);
     return map;
   }, [lists]);
+
+  const scopedTodos = useMemo(() => {
+    if (selectedListId === '__all__') return todos;
+    return todos.filter((t) => t.list_id === selectedListId);
+  }, [todos, selectedListId]);
+
+  const scopedTodoIds = useMemo(() => new Set(scopedTodos.map((t) => t.id)), [scopedTodos]);
+
+  const scopedActivityLogs = useMemo(() => {
+    if (selectedListId === '__all__') return activityLogs;
+    return activityLogs.filter((l) => l.todo_id && scopedTodoIds.has(l.todo_id));
+  }, [activityLogs, selectedListId, scopedTodoIds]);
 
   const dailyLogMap = useMemo(() => {
     const map = new Map<string, DailyLog>();
@@ -148,14 +161,14 @@ export function CalendarAnalyticsView({
 
   const todosByDate = useMemo(() => {
     const map = new Map<string, Todo[]>();
-    for (const todo of todos) {
+    for (const todo of scopedTodos) {
       if (!todo.due_date) continue;
       const bucket = map.get(todo.due_date) ?? [];
       bucket.push(todo);
       map.set(todo.due_date, bucket);
     }
     return map;
-  }, [todos]);
+  }, [scopedTodos]);
 
   const miniCells = useMemo(
     () => buildMonthCells(viewYear, viewMonth, todayStr),
@@ -174,22 +187,24 @@ export function CalendarAnalyticsView({
 
   const selectedDayJournal = dailyLogMap.get(selectedDate) ?? null;
 
-  // Build Git-style heatmap + streaks
+  // Build Git-style heatmap + streaks (filtered by selected list)
   const { dailyScores, heatmapColumns, monthLabels, currentStreak, longestStreak } = useMemo(() => {
     const scores = new Map<string, number>();
 
-    for (const log of activityLogs) {
+    for (const log of scopedActivityLogs) {
       const key = log.activity_date.slice(0, 10);
       scores.set(key, (scores.get(key) ?? 0) + (log.weight || 1));
     }
 
-    for (const daily of dailyLogs) {
-      const key = daily.log_date.slice(0, 10);
-      scores.set(key, (scores.get(key) ?? 0) + 2);
+    if (selectedListId === '__all__') {
+      for (const daily of dailyLogs) {
+        const key = daily.log_date.slice(0, 10);
+        scores.set(key, (scores.get(key) ?? 0) + 2);
+      }
     }
 
-    const loggedTodoIds = new Set(activityLogs.map((l) => l.todo_id).filter(Boolean));
-    for (const todo of todos) {
+    const loggedTodoIds = new Set(scopedActivityLogs.map((l) => l.todo_id).filter(Boolean));
+    for (const todo of scopedTodos) {
       if (!loggedTodoIds.has(todo.id)) {
         const createdKey = todo.created_at.slice(0, 10);
         scores.set(createdKey, (scores.get(createdKey) ?? 0) + 1);
@@ -271,18 +286,18 @@ export function CalendarAnalyticsView({
       currentStreak: curStreak,
       longestStreak: maxStreak,
     };
-  }, [activityLogs, dailyLogs, todos, anchorDate]);
+  }, [scopedActivityLogs, dailyLogs, scopedTodos, selectedListId, anchorDate]);
 
   // Core analytics metrics (rendered inside the Stats Modal on click)
   const metrics = useMemo(() => {
-    const total = todos.length;
-    const done = todos.filter((t) => t.completed || t.status === 'done').length;
-    const inProgress = todos.filter((t) => !t.completed && t.status === 'in_progress').length;
+    const total = scopedTodos.length;
+    const done = scopedTodos.filter((t) => t.completed || t.status === 'done').length;
+    const inProgress = scopedTodos.filter((t) => !t.completed && t.status === 'in_progress').length;
     const todoCount = total - done - inProgress;
     const avgProgress =
       total === 0
         ? 0
-        : Math.round(todos.reduce((acc, item) => acc + item.progress, 0) / total);
+        : Math.round(scopedTodos.reduce((acc, item) => acc + item.progress, 0) / total);
     const completionRate = total === 0 ? 0 : Math.round((done / total) * 100);
 
     const priorityBreakdown: {
@@ -298,7 +313,7 @@ export function CalendarAnalyticsView({
         { key: 'low', label: '低优先级' },
       ] as const
     ).map((p) => {
-      const items = todos.filter((t) => t.priority === p.key);
+      const items = scopedTodos.filter((t) => t.priority === p.key);
       const completed = items.filter((t) => t.completed).length;
       return {
         key: p.key,
@@ -333,7 +348,7 @@ export function CalendarAnalyticsView({
       recent14,
       max14,
     };
-  }, [todos, dailyScores, anchorDate]);
+  }, [scopedTodos, dailyScores, anchorDate]);
 
   const listSummaries = useMemo(() => {
     return lists.map((list) => {
@@ -354,7 +369,7 @@ export function CalendarAnalyticsView({
   }
 
   function selectDateAndSyncMonth(dateStr: string) {
-    setSelectedDate(dateStr);
+    onSelectDate(dateStr);
     const [y, m] = dateStr.split('-').map(Number);
     if (y && m) {
       setViewYear(y);
@@ -366,6 +381,39 @@ export function CalendarAnalyticsView({
 
   return (
     <div className="stats-studio">
+      {/* List Filter Bar for Stats & Calendar */}
+      <div className="stats-filter-bar" role="tablist" aria-label="按清单筛选统计">
+        <button
+          id="stats-list-pill-all"
+          type="button"
+          role="tab"
+          aria-selected={selectedListId === '__all__'}
+          className={`list-pill ${selectedListId === '__all__' ? 'is-active' : ''}`}
+          onClick={() => onSelectListId('__all__')}
+        >
+          <span>全部清单</span>
+          <span className="list-pill-count">{todos.length}</span>
+        </button>
+
+        {lists.map((list) => {
+          const active = selectedListId === list.id;
+          const count = todos.filter((t) => t.list_id === list.id).length;
+          return (
+            <button
+              key={list.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`list-pill ${active ? 'is-active' : ''}`}
+              onClick={() => onSelectListId(list.id)}
+            >
+              <span>{list.title}</span>
+              <span className="list-pill-count">{count}</span>
+            </button>
+          );
+        })}
+      </div>
+
       <section className="cal-studio-layout" aria-label="统计与日历工作台">
         {/* Left Column: Compact Mini-Calendar + Clickable Stats Modal Trigger */}
         <aside className="stats-left-rail">
@@ -429,7 +477,7 @@ export function CalendarAnalyticsView({
                       .filter(Boolean)
                       .join(' ')}
                     title={`${cell.dateStr} · ${count} 项待办${hasJournal ? ' · 已写日报' : ''}`}
-                    onClick={() => setSelectedDate(cell.dateStr)}
+                    onClick={() => onSelectDate(cell.dateStr)}
                   >
                     <span className="mini-cal-num">{cell.dayNumber}</span>
                     {hasJournal && <span className="mini-cal-journal-dot" aria-hidden="true" />}
@@ -600,16 +648,6 @@ export function CalendarAnalyticsView({
               </button>
             </div>
 
-            <TodoComposer
-              key={selectedDate}
-              listId={lists[0]?.id ?? null}
-              lists={lists}
-              defaultDueDate={selectedDate}
-              placeholder={`为 ${selectedDate} 添加待办事项，按 Enter 快速创建...`}
-              submitting={submitting}
-              onCreate={onCreateTodo}
-            />
-
             <div className="todo-list-panel">
               {selectedDayTodos.length === 0 ? (
                 <div className="empty-state compact">
@@ -618,7 +656,7 @@ export function CalendarAnalyticsView({
                   </div>
                   <h3 className="empty-title">{selectedDate} 暂无排期任务</h3>
                   <p className="empty-desc">
-                    可在上方直接添加该日期的待办，或点击左侧小日历 / 上方热力图切换日期。
+                    点击右下角圆形 + 按钮即可为 {selectedDate} 添加新任务，或点击左侧小日历 / 上方热力图切换日期。
                   </p>
                 </div>
               ) : (

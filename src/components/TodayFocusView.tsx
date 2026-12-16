@@ -1,41 +1,38 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
-  CalendarCheck2,
   CheckCheck,
-  CheckCircle2,
   Clock3,
+  FolderKanban,
 } from 'lucide-react';
 import { formatDateISO } from '../lib/demoStore';
 import type {
   DailyLog,
-  NewTodoInput,
   Todo,
   TodoComment,
   TodoList,
   TodoSubtask,
   UpdateTodoInput,
 } from '../types/todo';
-import { TodoComposer } from './TodoComposer';
 import { TodoItem } from './TodoItem';
+
+type TodayStatusTab = 'all' | 'active' | 'overdue' | 'completed';
 
 interface TodayFocusViewProps {
   todos: Todo[];
   lists: TodoList[];
   dailyLogs: DailyLog[];
+  selectedListId: string;
+  onSelectListId: (listId: string) => void;
   subtasksByTodo: Record<string, TodoSubtask[]>;
   commentsByTodo: Record<string, TodoComment[]>;
-  submitting: boolean;
-  composerRef?: RefObject<HTMLInputElement | null>;
-  onCreateTodo: (input: NewTodoInput) => Promise<void>;
   onToggleTodo: (todo: Todo) => void;
   onUpdateTodo: (id: string, patch: UpdateTodoInput) => Promise<void>;
   onDeleteTodo: (todo: Todo) => void;
   onOpenDetail: (todo: Todo) => void;
   onRescheduleOverdueToToday: (overdueTodos: Todo[], todayStr: string) => Promise<void>;
   onOpenTodayJournal: (todayStr: string) => void;
-  onGoToAllLists: () => void;
 }
 
 function formatTodayHeader(date: Date): string {
@@ -50,21 +47,20 @@ export function TodayFocusView({
   todos,
   lists,
   dailyLogs,
+  selectedListId,
+  onSelectListId,
   subtasksByTodo,
   commentsByTodo,
-  submitting,
-  composerRef,
-  onCreateTodo,
   onToggleTodo,
   onUpdateTodo,
   onDeleteTodo,
   onOpenDetail,
   onRescheduleOverdueToToday,
   onOpenTodayJournal,
-  onGoToAllLists,
 }: TodayFocusViewProps) {
   const [today] = useState(() => new Date());
   const todayStr = formatDateISO(today);
+  const [statusTab, setStatusTab] = useState<TodayStatusTab>('all');
   const [rescheduling, setRescheduling] = useState(false);
 
   const listNameById = useMemo(() => {
@@ -73,18 +69,23 @@ export function TodayFocusView({
     return map;
   }, [lists]);
 
-  const { overdueTodos, todayActiveTodos, todayCompletedTodos, totalTodayScope, todayAvgProgress } =
+  // First filter by selected list
+  const listFilteredTodos = useMemo(() => {
+    if (selectedListId === '__all__') return todos;
+    return todos.filter((t) => t.list_id === selectedListId);
+  }, [todos, selectedListId]);
+
+  const { overdueTodos, todayActiveTodos, todayCompletedTodos, allScopeTodos, todayAvgProgress } =
     useMemo(() => {
       const overdue: Todo[] = [];
       const activeToday: Todo[] = [];
       const completedToday: Todo[] = [];
 
-      for (const item of todos) {
+      for (const item of listFilteredTodos) {
         const completedOnToday =
           item.completed && item.completed_at?.slice(0, 10) === todayStr;
 
         if (item.completed) {
-          // Include tasks due today & completed, or any task (including overdue) completed today
           if (item.due_date === todayStr || completedOnToday) {
             completedToday.push(item);
           }
@@ -112,10 +113,17 @@ export function TodayFocusView({
         overdueTodos: overdue,
         todayActiveTodos: activeToday,
         todayCompletedTodos: completedToday,
-        totalTodayScope: scope.length,
+        allScopeTodos: scope,
         todayAvgProgress: avgProgress,
       };
-    }, [todos, todayStr]);
+    }, [listFilteredTodos, todayStr]);
+
+  const displayedTodos = useMemo(() => {
+    if (statusTab === 'active') return todayActiveTodos;
+    if (statusTab === 'overdue') return overdueTodos;
+    if (statusTab === 'completed') return todayCompletedTodos;
+    return allScopeTodos;
+  }, [statusTab, todayActiveTodos, overdueTodos, todayCompletedTodos, allScopeTodos]);
 
   const hasTodayJournal = useMemo(
     () => dailyLogs.some((log) => log.log_date.slice(0, 10) === todayStr),
@@ -137,26 +145,6 @@ export function TodayFocusView({
     } finally {
       setRescheduling(false);
     }
-  }
-
-  function renderTodoRow(todo: Todo) {
-    const subs = subtasksByTodo[todo.id] ?? [];
-    const comms = commentsByTodo[todo.id] ?? [];
-    return (
-      <TodoItem
-        key={todo.id}
-        todo={todo}
-        isOwner
-        listLabel={resolveListName(todo)}
-        subtaskCount={subs.length}
-        completedSubtaskCount={subs.filter((s) => s.completed).length}
-        commentCount={comms.length}
-        onToggle={onToggleTodo}
-        onUpdate={onUpdateTodo}
-        onDelete={onDeleteTodo}
-        onOpenDetail={onOpenDetail}
-      />
-    );
   }
 
   return (
@@ -181,7 +169,7 @@ export function TodayFocusView({
 
           <div className="progress-summary" aria-label="今日进度">
             <div className="progress-numbers">
-              已完成 <strong>{todayCompletedTodos.length}</strong> / {totalTodayScope}（
+              已完成 <strong>{todayCompletedTodos.length}</strong> / {allScopeTodos.length}（
               {todayAvgProgress}%）
             </div>
             <div
@@ -197,100 +185,120 @@ export function TodayFocusView({
         </div>
       </header>
 
-      {/* Quick Add directly to Today */}
-      <TodoComposer
-        listId={lists[0]?.id ?? null}
-        lists={lists}
-        defaultDueDate={todayStr}
-        placeholder="添加今天的待办事项，按 Enter 快速创建..."
-        inputRef={composerRef}
-        submitting={submitting}
-        onCreate={onCreateTodo}
-      />
-
-      {/* Overdue Section */}
-      {overdueTodos.length > 0 && (
-        <section className="today-section" aria-label="已逾期待办">
-          <div className="today-section-header">
-            <div className="today-section-title is-overdue">
-              <AlertTriangle size={16} />
-              <h2>已逾期</h2>
-              <span className="section-count-badge is-overdue">{overdueTodos.length}</span>
-            </div>
-
+      {/* Horizontal Status Filter Tabs + List Filter */}
+      <div className="today-controls-bar">
+        <div className="filter-tabs" role="tablist" aria-label="按状态筛选今日任务">
+          {(
+            [
+              { id: 'all', label: '全部', count: allScopeTodos.length },
+              { id: 'active', label: '待完成', count: todayActiveTodos.length },
+              { id: 'overdue', label: '已逾期', count: overdueTodos.length },
+              { id: 'completed', label: '已完成', count: todayCompletedTodos.length },
+            ] as const
+          ).map((tab) => (
             <button
-              id="btn-reschedule-overdue"
+              key={tab.id}
+              id={`today-status-tab-${tab.id}`}
               type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => void handleRescheduleAll()}
-              disabled={rescheduling}
+              role="tab"
+              aria-selected={statusTab === tab.id}
+              className={`filter-tab ${statusTab === tab.id ? 'is-active' : ''} ${
+                tab.id === 'overdue' && tab.count > 0 ? 'has-alert' : ''
+              }`}
+              onClick={() => setStatusTab(tab.id)}
             >
-              <Clock3 size={14} />
-              <span>{rescheduling ? '顺延中...' : '全部顺延到今天'}</span>
+              <span>{tab.label}</span>
+              <span className="filter-count">{tab.count}</span>
             </button>
-          </div>
+          ))}
+        </div>
 
-          <div className="todo-list-panel">
-            <ul className="todo-list">{overdueTodos.map(renderTodoRow)}</ul>
-          </div>
-        </section>
-      )}
+        <div className="today-controls-right">
+          <label className="list-filter-select-wrap" aria-label="按清单筛选">
+            <FolderKanban size={14} />
+            <select
+              id="today-list-filter"
+              className="list-filter-select"
+              value={selectedListId}
+              onChange={(e) => onSelectListId(e.target.value)}
+            >
+              <option value="__all__">全部清单</option>
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
 
-      {/* Today's Active Tasks Section */}
-      <section className="today-section" aria-label="今日待办">
-        <div className="today-section-header">
-          <div className="today-section-title">
-            <CalendarCheck2 size={16} />
-            <h2>今日待办</h2>
-            <span className="section-count-badge">{todayActiveTodos.length}</span>
-          </div>
-
+      {/* Overdue Quick Reschedule Banner (when overdue items are visible) */}
+      {overdueTodos.length > 0 && (statusTab === 'all' || statusTab === 'overdue') && (
+        <div className="overdue-action-strip">
+          <span className="overdue-action-text">
+            <AlertTriangle size={15} />
+            <span>
+              当前有 <strong>{overdueTodos.length}</strong> 项已逾期待办
+            </span>
+          </span>
           <button
+            id="btn-reschedule-overdue"
             type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onGoToAllLists}
+            className="btn btn-secondary btn-sm"
+            onClick={() => void handleRescheduleAll()}
+            disabled={rescheduling}
           >
-            查看全部清单 →
+            <Clock3 size={14} />
+            <span>{rescheduling ? '顺延中...' : '全部顺延到今天'}</span>
           </button>
         </div>
-
-        <div className="todo-list-panel">
-          {todayActiveTodos.length === 0 ? (
-            <div className="empty-state compact">
-              <div className="empty-icon" aria-hidden="true">
-                <CheckCheck size={20} />
-              </div>
-              <h3 className="empty-title">
-                {todayCompletedTodos.length > 0 ? '今天的待办已全部完成' : '今天暂无待办安排'}
-              </h3>
-              <p className="empty-desc">
-                {todayCompletedTodos.length > 0
-                  ? '干得漂亮！下方可回顾今天已完成的事项，或去「每日进展」写一份复盘日报。'
-                  : '可以在上方直接添加今天要完成的事情，或去「清单」查看其它排期任务。'}
-              </p>
-            </div>
-          ) : (
-            <ul className="todo-list">{todayActiveTodos.map(renderTodoRow)}</ul>
-          )}
-        </div>
-      </section>
-
-      {/* Today's Completed Tasks Section (including overdue completed today) */}
-      {todayCompletedTodos.length > 0 && (
-        <section className="today-section" aria-label="今日已完成">
-          <div className="today-section-header">
-            <div className="today-section-title is-done">
-              <CheckCircle2 size={16} />
-              <h2>已完成</h2>
-              <span className="section-count-badge is-done">{todayCompletedTodos.length}</span>
-            </div>
-          </div>
-
-          <div className="todo-list-panel">
-            <ul className="todo-list">{todayCompletedTodos.map(renderTodoRow)}</ul>
-          </div>
-        </section>
       )}
+
+      {/* Filtered Task List */}
+      <section className="todo-list-panel" aria-label="今日待办列表">
+        {displayedTodos.length === 0 ? (
+          <div className="empty-state compact">
+            <div className="empty-icon" aria-hidden="true">
+              <CheckCheck size={20} />
+            </div>
+            <h3 className="empty-title">
+              {statusTab === 'overdue'
+                ? '没有已逾期任务'
+                : statusTab === 'completed'
+                  ? '今天还没有已完成任务'
+                  : statusTab === 'active' && todayCompletedTodos.length > 0
+                    ? '今日待办已全部完成'
+                    : '暂无符合条件的待办'}
+            </h3>
+            <p className="empty-desc">
+              点击右下角圆形 + 按钮可随时新建待办，或切换上方状态 / 清单筛选。
+            </p>
+          </div>
+        ) : (
+          <ul className="todo-list">
+            {displayedTodos.map((todo) => {
+              const subs = subtasksByTodo[todo.id] ?? [];
+              const comms = commentsByTodo[todo.id] ?? [];
+              return (
+                <TodoItem
+                  key={todo.id}
+                  todo={todo}
+                  isOwner
+                  listLabel={resolveListName(todo)}
+                  subtaskCount={subs.length}
+                  completedSubtaskCount={subs.filter((s) => s.completed).length}
+                  commentCount={comms.length}
+                  onToggle={onToggleTodo}
+                  onUpdate={onUpdateTodo}
+                  onDelete={onDeleteTodo}
+                  onOpenDetail={onOpenDetail}
+                />
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
